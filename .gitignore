@@ -1,0 +1,31 @@
+# Documentação local
+docs/
+
+# Imagens
+*.jpg
+*.jpeg
+*.png
+*.gif
+*.webp
+*.avif
+*.svg
+*.ico
+
+# Marca
+!apps/web/app/icon.png
+!apps/web/public/brand/icon.png
+!apps/web/public/brand/logo.png
+
+# Dependências, build e segredos
+node_modules/
+.next/
+_build/
+dist/
+coverage/
+test-results/
+playwright-report/
+*.log
+.env
+.env.*
+!.env.example
+*.tsbuildinfo

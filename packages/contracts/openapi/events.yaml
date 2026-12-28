@@ -1,0 +1,86 @@
+openapi: 3.1.0
+info:
+  title: MFW Eventos
+  version: 0.1.0
+  description: |
+    Exchange topic `<prefixo>.events`. O Core consome `<prefixo>.core` (todos os eventos) e o
+    Financial consome `<prefixo>.financial` (`reading.*`). Cada fila tem sua própria dead-letter.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: /v1
+paths: {}
+components:
+  schemas:
+    EventEnvelope:
+      type: object
+      required: [id, type, version, occurredAt, source, correlationId, data]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Chave de idempotência do consumidor; igual entre as versões do mesmo fato
+        type:
+          type: string
+          pattern: "^[a-z_]+(\\.[a-z_]+)+$"
+          examples: [book.published]
+        version: { type: integer, minimum: 1 }
+        occurredAt: { type: string, format: date-time }
+        source: { type: string, enum: [core, financial] }
+        correlationId: { type: string }
+        data: { type: object, additionalProperties: true }
+    ChapterPublished:
+      type: object
+      description: Primeira publicação de um capítulo em livro já publicado
+      required: [chapterId, bookId, authorId]
+      properties:
+        chapterId: { type: string }
+        bookId: { type: string }
+        authorId: { type: string }
+    BookPublished:
+      type: object
+      description: Primeira publicação do livro
+      required: [bookId, authorId]
+      properties:
+        bookId: { type: string }
+        authorId: { type: string }
+    ReadingCredited:
+      type: object
+      description: Tempo de leitura elegível contabilizado pelo servidor
+      required: [userId, bookId, chapterId, authorId, milliseconds]
+      properties:
+        userId: { type: string }
+        bookId: { type: string }
+        chapterId: { type: string }
+        authorId: { type: string }
+        milliseconds: { type: integer, minimum: 1 }
+    SubscriptionUpdated:
+      type: object
+      description: Direito premium vigente; o consumidor aplica só versões maiores que a armazenada
+      required: [userId, premiumUntil, version]
+      properties:
+        userId: { type: string }
+        premiumUntil: { type: [integer, "null"] }
+        version: { type: integer, minimum: 1 }
+    CommentCreated:
+      type: object
+      required: [commentId, bookId, chapterId, userId]
+      properties:
+        commentId: { type: string }
+        bookId: { type: string }
+        chapterId: { type: string }
+        userId: { type: string }
+        parentId: { type: string }
+    FollowerAdded:
+      type: object
+      required: [followerId, authorId]
+      properties:
+        followerId: { type: string }
+        authorId: { type: string }
+    CommentLiked:
+      type: object
+      required: [commentId, userId]
+      properties:
+        commentId: { type: string }
+        userId: { type: string }

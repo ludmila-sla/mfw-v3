@@ -1,0 +1,19 @@
+extends:
+  - recommended
+telemetry: off
+apis:
+  core@v1:
+    root: openapi/core.yaml
+    x-openapi-ts:
+      output: src/generated/core.ts
+  financial@v1:
+    root: openapi/financial.yaml
+    x-openapi-ts:
+      output: src/generated/financial.ts
+  events@v1:
+    root: openapi/events.yaml
+    x-openapi-ts:
+      output: src/generated/events.ts
+    rules:
+      no-unused-components: off
+      security-defined: off

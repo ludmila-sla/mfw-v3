@@ -1,0 +1,2504 @@
+openapi: 3.1.0
+info:
+  title: MFW Core API
+  version: 0.1.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: |
+    Visibilidade, válida em todas as rotas:
+    - só livros e capítulos publicados são servidos; rascunho ou removido responde 404;
+    - conteúdo 18+ sem idade comprovada não é listado e responde 403;
+    - token presente e inválido ou expirado responde 401, inclusive em rota que aceita anônimo.
+servers:
+  - url: /v1
+security:
+  - bearerAuth: []
+tags:
+  - name: system
+    description: Estado do serviço
+  - name: reading
+    description: Tempo de leitura
+  - name: account
+    description: Login, verificação de celular e cadastro
+  - name: catalog
+    description: Livros, capítulos e autores
+  - name: library
+    description: Dados de leitura do usuário autenticado
+
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Saúde do serviço
+      tags: [system]
+      security: []
+      responses:
+        "200":
+          description: Serviço disponível
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, const: ok }
+        "429": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/google:
+    post:
+      operationId: loginWithGoogle
+      summary: Entra com um ID token do Google
+      tags: [account]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idToken]
+              properties:
+                idToken: { type: string, maxLength: 8192 }
+      responses:
+        "200":
+          description: Sessão criada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /auth/session:
+    delete:
+      operationId: logout
+      summary: Encerra a sessão atual
+      tags: [account]
+      responses:
+        "204": { description: Sessão encerrada }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me:
+    get:
+      operationId: getMe
+      summary: Conta autenticada
+      tags: [account]
+      responses:
+        "200":
+          description: Conta
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Account" }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/phone:
+    post:
+      operationId: requestPhoneCode
+      summary: Envia o código SMS
+      tags: [account]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { type: string, maxLength: 16 }
+      responses:
+        "204": { description: Código enviado; vale 10 minutos }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/phone/verify:
+    post:
+      operationId: verifyPhone
+      summary: Confirma o código SMS
+      tags: [account]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, maxLength: 6 }
+      responses:
+        "200":
+          description: Celular verificado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Account" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/registration:
+    post:
+      operationId: completeRegistration
+      summary: Conclui o cadastro; exige celular verificado
+      tags: [account]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, name, birthDate]
+              properties:
+                username: { type: string, maxLength: 40 }
+                name: { type: string, maxLength: 80 }
+                birthDate: { type: string, format: date, maxLength: 10 }
+      responses:
+        "200":
+          description: Conta ativa
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Account" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /books:
+    get:
+      operationId: listBooks
+      summary: Busca e lista livros publicados
+      tags: [catalog]
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - { name: q, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: author, in: query, schema: { $ref: "#/components/schemas/Username" } }
+        - { name: category, in: query, schema: { type: string, maxLength: 50 } }
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Página de livros
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/BookSummary" }
+                  nextCursor: { type: [string, "null"] }
+        "401": { $ref: "#/components/responses/Error" }
+        "400": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /books/{slug}:
+    get:
+      operationId: getBook
+      summary: Página do livro
+      tags: [catalog]
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+      responses:
+        "200":
+          description: Livro
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Book" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /books/{slug}/chapters/{chapterId}:
+    get:
+      operationId: getChapter
+      summary: Conteúdo de um capítulo
+      tags: [catalog]
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+        - $ref: "#/components/parameters/ChapterId"
+      responses:
+        "200":
+          description: Capítulo
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Chapter" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /authors/{username}:
+    get:
+      operationId: getAuthor
+      summary: Perfil público
+      tags: [catalog]
+      security: []
+      parameters:
+        - { name: username, in: path, required: true, schema: { $ref: "#/components/schemas/Username" } }
+      responses:
+        "200":
+          description: Perfil
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Author" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/uploads:
+    post:
+      operationId: createUpload
+      summary: Autoriza o envio de uma imagem (JPEG, PNG ou WebP, até 5 MB)
+      tags: [account]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, contentType, size]
+              properties:
+                kind: { type: string, enum: [avatar, cover, evidence] }
+                contentType: { type: string, enum: [image/jpeg, image/png, image/webp] }
+                size: { type: integer, minimum: 1, maximum: 5242880 }
+      responses:
+        "201":
+          description: URL assinada para PUT, válida por 5 minutos
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Upload" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/avatar:
+    put:
+      operationId: setAvatar
+      summary: Usa uma imagem enviada como foto do perfil
+      tags: [account]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [uploadId]
+              properties:
+                uploadId: { $ref: "#/components/schemas/Id" }
+      responses:
+        "200":
+          description: Perfil atualizado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Author" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: removeAvatar
+      summary: Remove a foto do perfil
+      tags: [account]
+      responses:
+        "204": { description: Removida }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /authors/{username}/profile:
+    put:
+      operationId: updateProfile
+      summary: Edita o próprio perfil
+      tags: [account]
+      parameters:
+        - { name: username, in: path, required: true, schema: { $ref: "#/components/schemas/Username" } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, bio]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 80 }
+                bio: { type: string, maxLength: 500 }
+      responses:
+        "200":
+          description: Perfil atualizado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Author" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /authors:
+    get:
+      operationId: listSuggestedAuthors
+      summary: Autores com obras publicadas que a pessoa ainda não segue
+      tags: [social]
+      security:
+        - {}
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Sugestões
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Author" } } } }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/relations/{username}:
+    get:
+      operationId: getRelation
+      summary: Relação com outra conta
+      tags: [social]
+      parameters:
+        - { name: username, in: path, required: true, schema: { $ref: "#/components/schemas/Username" } }
+      responses:
+        "200":
+          description: Relação
+          content:
+            application/json:
+              schema: { type: object, required: [following, blocked], properties: { following: { type: boolean }, blocked: { type: boolean } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/following/{username}:
+    put:
+      operationId: followAuthor
+      summary: Segue um autor
+      tags: [social]
+      parameters:
+        - { name: username, in: path, required: true, schema: { $ref: "#/components/schemas/Username" } }
+      responses:
+        "204": { description: Feito; repetir a chamada tem o mesmo efeito }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: unfollowAuthor
+      summary: Deixa de seguir
+      tags: [social]
+      parameters:
+        - { name: username, in: path, required: true, schema: { $ref: "#/components/schemas/Username" } }
+      responses:
+        "204": { description: Feito; repetir a chamada tem o mesmo efeito }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/blocks:
+    get:
+      operationId: listBlocks
+      summary: Contas bloqueadas
+      tags: [social]
+      responses:
+        "200":
+          description: Bloqueadas
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Author" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/blocks/{username}:
+    put:
+      operationId: blockUser
+      summary: Bloqueia uma conta
+      tags: [social]
+      parameters:
+        - { name: username, in: path, required: true, schema: { $ref: "#/components/schemas/Username" } }
+      responses:
+        "204": { description: Feito; repetir a chamada tem o mesmo efeito }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: unblockUser
+      summary: Desbloqueia
+      tags: [social]
+      parameters:
+        - { name: username, in: path, required: true, schema: { $ref: "#/components/schemas/Username" } }
+      responses:
+        "204": { description: Feito; repetir a chamada tem o mesmo efeito }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /ads:
+    get:
+      operationId: getAdDecision
+      summary: Decide se um espaço de anúncio deve ser exibido
+      tags: [catalog]
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - { name: placement, in: query, required: true, schema: { type: string, enum: [reader, search] } }
+        - { name: book, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: chapter, in: query, schema: { type: string, maxLength: 100 } }
+      responses:
+        "200":
+          description: Decisão
+          content:
+            application/json:
+              schema: { type: object, required: [show], properties: { show: { type: boolean } } }
+        4XX: { $ref: "#/components/responses/Error" }
+
+  /categories:
+    get:
+      operationId: listCategories
+      summary: Categorias disponíveis
+      tags: [studio]
+      security: []
+      responses:
+        "200":
+          description: Sucesso
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { type: string } } } }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/books:
+    get:
+      operationId: listOwnBooks
+      summary: Obras do autor
+      tags: [studio]
+      responses:
+        "200":
+          description: Sucesso
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/OwnBookSummary" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createBook
+      summary: Cria uma obra em rascunho
+      tags: [studio]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BookInput" }
+      responses:
+        "201":
+          description: Sucesso
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OwnBook" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/books/{slug}:
+    get:
+      operationId: getOwnBook
+      summary: Obra no estúdio
+      tags: [studio]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+      responses:
+        "200":
+          description: Sucesso
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OwnBook" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateBook
+      summary: Edita os dados da obra
+      tags: [studio]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BookUpdate" }
+      responses:
+        "200":
+          description: Sucesso
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OwnBook" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/books/{slug}/cover:
+    put:
+      operationId: setCover
+      summary: Define a capa
+      tags: [studio]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UploadRef" }
+      responses:
+        "200":
+          description: Sucesso
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OwnBook" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/books/{slug}/publish:
+    post:
+      operationId: publishBook
+      summary: Publica a obra
+      tags: [studio]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+      responses:
+        "200":
+          description: Sucesso
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OwnBook" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/books/{slug}/stats:
+    get:
+      operationId: getBookStats
+      summary: Leitores e tempo elegível das próprias obras
+      tags: [reading]
+      parameters:
+        - { name: slug, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Estatísticas agregadas
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BookStats" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/books/{slug}/order:
+    put:
+      operationId: orderChapters
+      summary: Reordena os capítulos
+      tags: [studio]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChapterOrder" }
+      responses:
+        "200":
+          description: Sucesso
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OwnBook" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/books/{slug}/chapters:
+    post:
+      operationId: addChapter
+      summary: Cria um capítulo
+      tags: [studio]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChapterTitle" }
+      responses:
+        "201":
+          description: Sucesso
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DraftChapter" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/books/{slug}/chapters/{chapterId}:
+    get:
+      operationId: getDraftChapter
+      summary: Rascunho do capítulo
+      tags: [studio]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+        - $ref: "#/components/parameters/ChapterId"
+      responses:
+        "200":
+          description: Sucesso
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DraftChapter" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: saveChapter
+      summary: Salva o rascunho
+      tags: [studio]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+        - $ref: "#/components/parameters/ChapterId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChapterInput" }
+      responses:
+        "200":
+          description: Sucesso
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DraftChapter" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteChapter
+      summary: Exclui o capítulo
+      tags: [studio]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+        - $ref: "#/components/parameters/ChapterId"
+      responses:
+        "204": { description: Removido }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/books/{slug}/chapters/{chapterId}/publication:
+    put:
+      operationId: publishChapter
+      summary: Publica o rascunho do capítulo
+      tags: [studio]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+        - $ref: "#/components/parameters/ChapterId"
+      responses:
+        "200":
+          description: Sucesso
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DraftChapter" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: unpublishChapter
+      summary: Retira o capítulo do ar
+      tags: [studio]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+        - $ref: "#/components/parameters/ChapterId"
+      responses:
+        "200":
+          description: Sucesso
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DraftChapter" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/books/{slug}/archive:
+    put:
+      operationId: archiveBook
+      summary: Arquiva a obra
+      tags: [studio]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+      responses:
+        "200":
+          description: Obra atualizada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OwnBook" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: unarchiveBook
+      summary: Reativa a obra arquivada
+      tags: [studio]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+      responses:
+        "200":
+          description: Obra atualizada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OwnBook" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/books/{slug}/deletion:
+    put:
+      operationId: scheduleBookDeletion
+      summary: Agenda a exclusão em 30 dias
+      tags: [studio]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+      responses:
+        "200":
+          description: Obra atualizada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OwnBook" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: cancelBookDeletion
+      summary: Cancela a exclusão dentro do prazo
+      tags: [studio]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+      responses:
+        "200":
+          description: Obra atualizada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OwnBook" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /books/{slug}/chapters/{chapterId}/comments:
+    get:
+      operationId: listComments
+      summary: Comentários do capítulo ou de um parágrafo
+      tags: [comments]
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - { name: slug, in: path, required: true, schema: { $ref: "#/components/schemas/Slug" } }
+        - { name: chapterId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+        - { name: block, in: query, required: false, schema: { $ref: "#/components/schemas/Id" } }
+        - { name: cursor, in: query, required: false, schema: { type: string, maxLength: 200 } }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        "200":
+          description: Comentários, do mais recente para o mais antigo
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CommentPage" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createComment
+      summary: Comenta ou responde
+      tags: [comments]
+      parameters:
+        - { name: slug, in: path, required: true, schema: { $ref: "#/components/schemas/Slug" } }
+        - { name: chapterId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CommentInput" }
+      responses:
+        "201":
+          description: Criado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Comment" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /comments/{commentId}:
+    delete:
+      operationId: deleteComment
+      summary: Apaga o comentário e suas respostas
+      tags: [comments]
+      parameters:
+        - { name: commentId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+      responses:
+        "204": { description: Feito }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /comments/{commentId}/like:
+    put:
+      operationId: likeComment
+      summary: Curte
+      tags: [comments]
+      parameters:
+        - { name: commentId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+      responses:
+        "204": { description: Feito }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: unlikeComment
+      summary: Retira a curtida
+      tags: [comments]
+      parameters:
+        - { name: commentId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+      responses:
+        "204": { description: Feito }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/progress:
+    get:
+      operationId: listProgress
+      summary: Leituras em andamento
+      tags: [library]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Progresso por livro, do mais recente ao mais antigo
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Progress" }
+                  nextCursor: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/progress/{slug}:
+    get:
+      operationId: getProgress
+      summary: Posição vigente de um livro
+      tags: [library]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+      responses:
+        "200":
+          description: Posição vigente
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Progress" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: saveProgress
+      summary: Salva a posição de leitura
+      description: Vence o maior readAt. Gravação mais antiga é ignorada e a resposta traz a posição vigente. Também alimenta o histórico.
+      tags: [library]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProgressInput" }
+      responses:
+        "200":
+          description: Posição vigente
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Progress" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/history:
+    get:
+      operationId: listHistory
+      summary: Histórico de leitura
+      tags: [library]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Capítulos lidos, do mais recente ao mais antigo
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/HistoryEntry" }
+                  nextCursor: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/favorites:
+    get:
+      operationId: listFavorites
+      summary: Livros favoritos
+      tags: [library]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Favoritos, do mais recente ao mais antigo
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/BookSummary" }
+                  nextCursor: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/favorites/{slug}:
+    get:
+      operationId: getFavorite
+      summary: Informa se o livro é favorito
+      tags: [library]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+      responses:
+        "200":
+          description: Situação
+          content:
+            application/json:
+              schema: { type: object, required: [favorite], properties: { favorite: { type: boolean } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: addFavorite
+      summary: Favorita um livro
+      tags: [library]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+      responses:
+        "204": { description: Feito; repetir a chamada tem o mesmo efeito }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: removeFavorite
+      summary: Remove um favorito
+      tags: [library]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+      responses:
+        "204": { description: Feito; repetir a chamada tem o mesmo efeito }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/bookmarks/{slug}:
+    get:
+      operationId: listBookmarks
+      summary: Marcadores de um livro
+      tags: [library]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Marcadores
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Bookmark" }
+                  nextCursor: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/bookmarks/{slug}/{chapterId}/{blockId}:
+    put:
+      operationId: addBookmark
+      summary: Marca um parágrafo
+      tags: [library]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+        - $ref: "#/components/parameters/ChapterId"
+        - $ref: "#/components/parameters/BlockId"
+      responses:
+        "204": { description: Feito; repetir a chamada tem o mesmo efeito }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: removeBookmark
+      summary: Remove um marcador
+      tags: [library]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+        - $ref: "#/components/parameters/ChapterId"
+        - $ref: "#/components/parameters/BlockId"
+      responses:
+        "204": { description: Feito; repetir a chamada tem o mesmo efeito }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/lists:
+    get:
+      operationId: listReadingLists
+      summary: Listas de leitura
+      tags: [library]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Listas
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/ReadingList" }
+                  nextCursor: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createReadingList
+      summary: Cria uma lista
+      tags: [library]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReadingListInput" }
+      responses:
+        "201":
+          description: Lista criada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReadingList" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/lists/{listId}:
+    put:
+      operationId: updateReadingList
+      summary: Renomeia ou muda a visibilidade
+      tags: [library]
+      parameters:
+        - $ref: "#/components/parameters/ListId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReadingListInput" }
+      responses:
+        "200":
+          description: Lista
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReadingList" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteReadingList
+      summary: Exclui uma lista
+      tags: [library]
+      parameters:
+        - $ref: "#/components/parameters/ListId"
+      responses:
+        "204": { description: Excluída }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/lists/{listId}/books:
+    get:
+      operationId: listReadingListBooks
+      summary: Livros de uma lista
+      tags: [library]
+      parameters:
+        - $ref: "#/components/parameters/ListId"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Livros
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/BookSummary" }
+                  nextCursor: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/lists/{listId}/books/{slug}:
+    put:
+      operationId: addToReadingList
+      summary: Inclui um livro na lista
+      tags: [library]
+      parameters:
+        - $ref: "#/components/parameters/ListId"
+        - $ref: "#/components/parameters/Slug"
+      responses:
+        "204": { description: Feito; repetir a chamada tem o mesmo efeito }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: removeFromReadingList
+      summary: Retira um livro da lista
+      tags: [library]
+      parameters:
+        - $ref: "#/components/parameters/ListId"
+        - $ref: "#/components/parameters/Slug"
+      responses:
+        "204": { description: Feito; repetir a chamada tem o mesmo efeito }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /lists/{listId}:
+    get:
+      operationId: getSharedList
+      summary: Lista pública, ou própria, para compartilhar por URL
+      tags: [library]
+      security: [{}, { bearerAuth: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ListId"
+      responses:
+        "200":
+          description: Lista
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SharedList" }
+        "404": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /me/notifications:
+    get:
+      operationId: listNotifications
+      summary: Lista as notificações
+      tags: [activity]
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 200 } }
+      responses:
+        "200":
+          description: Página
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationPage" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /me/notifications/read:
+    post:
+      operationId: readNotifications
+      summary: Marca todas como lidas
+      tags: [activity]
+      responses:
+        "204": { description: Feito }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /me/notification-preferences:
+    get:
+      operationId: getNotificationPreferences
+      summary: Preferências de notificação
+      tags: [activity]
+      responses:
+        "200":
+          description: Preferências
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NotificationPreferences" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setNotificationPreferences
+      summary: Altera as preferências
+      tags: [activity]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NotificationPreferences" }
+      responses:
+        "204": { description: Feito }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /me/feed:
+    get:
+      operationId: getFeed
+      summary: Publicações de quem a conta segue, das mais novas às mais antigas
+      tags: [activity]
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 200 } }
+      responses:
+        "200":
+          description: Página
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FeedPage" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+  /me/ratings/{slug}:
+    get:
+      operationId: getRating
+      summary: Nota dada pela conta
+      tags: [activity]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+      responses:
+        "200":
+          description: Nota
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OwnRating" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: rateBook
+      summary: Avalia o livro de 1 a 5
+      tags: [activity]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RatingInput" }
+      responses:
+        "204": { description: Feito }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: removeRating
+      summary: Remove a nota
+      tags: [activity]
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+      responses:
+        "204": { description: Feito }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /reports:
+    post:
+      operationId: createReport
+      summary: Denuncia um comentário, uma obra ou um perfil
+      tags: [moderation]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReportInput" }
+      responses:
+        "201":
+          description: Denúncia registrada
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Report" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/reports:
+    get:
+      operationId: listReports
+      summary: Fila de denúncias por prazo
+      tags: [moderation]
+      parameters:
+        - { name: status, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Denúncias
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AdminReport" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/reports/{report}/decision:
+    post:
+      operationId: decideReport
+      summary: Decide uma denúncia
+      tags: [moderation]
+      parameters:
+        - { name: report, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReportDecision" }
+      responses:
+        "204":
+          description: Feito
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/books/{slug}/block:
+    put:
+      operationId: blockBook
+      summary: Bloqueia uma obra
+      tags: [moderation]
+      parameters:
+        - { $ref: "#/components/parameters/Slug" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ModerationReason" }
+      responses:
+        "204":
+          description: Feito
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: unblockBook
+      summary: Desbloqueia uma obra
+      tags: [moderation]
+      parameters:
+        - { $ref: "#/components/parameters/Slug" }
+      responses:
+        "204":
+          description: Feito
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/books/{slug}/age:
+    put:
+      operationId: reviseBookAge
+      summary: Revisa a classificação indicativa
+      tags: [moderation]
+      parameters:
+        - { $ref: "#/components/parameters/Slug" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AgeRevision" }
+      responses:
+        "204":
+          description: Feito
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/users:
+    get:
+      operationId: listAccounts
+      summary: Lista contas
+      tags: [moderation]
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Contas
+          content:
+            application/json:
+              schema: { type: object, required: [items, nextCursor], properties: { items: { type: array, items: { $ref: "#/components/schemas/AdminUser" } }, nextCursor: { type: [string, "null"] } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/users/{username}/suspension:
+    put:
+      operationId: suspendUser
+      summary: Suspende uma conta
+      tags: [moderation]
+      parameters:
+        - { name: username, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ModerationReason" }
+      responses:
+        "204":
+          description: Feito
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: reinstateUser
+      summary: Reativa uma conta
+      tags: [moderation]
+      parameters:
+        - { name: username, in: path, required: true, schema: { type: string } }
+      responses:
+        "204":
+          description: Feito
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/users/{username}/roles/{role}:
+    put:
+      operationId: grantRole
+      summary: Concede um papel
+      tags: [moderation]
+      parameters:
+        - { name: username, in: path, required: true, schema: { type: string } }
+        - { name: role, in: path, required: true, schema: { type: string, enum: [moderator, admin] } }
+      responses:
+        "204":
+          description: Feito
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: revokeRole
+      summary: Remove um papel
+      tags: [moderation]
+      parameters:
+        - { name: username, in: path, required: true, schema: { type: string } }
+        - { name: role, in: path, required: true, schema: { type: string, enum: [moderator, admin] } }
+      responses:
+        "204":
+          description: Feito
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/categories:
+    post:
+      operationId: addCategory
+      summary: Cria uma categoria
+      tags: [moderation]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name], properties: { name: { type: string, minLength: 2, maxLength: 40 } } }
+      responses:
+        "201":
+          description: Criada
+          content:
+            application/json:
+              schema: { type: object, required: [name], properties: { name: { type: string } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/categories/{name}:
+    delete:
+      operationId: removeCategory
+      summary: Remove uma categoria sem obras
+      tags: [moderation]
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      responses:
+        "204":
+          description: Feito
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/audit:
+    get:
+      operationId: listAudit
+      summary: Log de auditoria
+      tags: [moderation]
+      parameters:
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: Registros
+          content:
+            application/json:
+              schema: { type: object, required: [items, nextCursor], properties: { items: { type: array, items: { $ref: "#/components/schemas/AuditEntry" } }, nextCursor: { type: [string, "null"] } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/cases:
+    get:
+      operationId: listOwnCases
+      summary: Processos abertos contra as próprias obras
+      tags: [moderation]
+      responses:
+        "200":
+          description: Processos
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Case" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/cases/{case}/response:
+    post:
+      operationId: respondCase
+      summary: Manifestação do autor
+      tags: [moderation]
+      parameters:
+        - { name: case, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CaseStatement" }
+      responses:
+        "204":
+          description: Feito
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/cases/{case}/appeal:
+    post:
+      operationId: appealCase
+      summary: Recurso do autor
+      tags: [moderation]
+      parameters:
+        - { name: case, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CaseStatement" }
+      responses:
+        "204":
+          description: Feito
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/cases:
+    get:
+      operationId: listCases
+      summary: Processos pendentes
+      tags: [moderation]
+      responses:
+        "200":
+          description: Processos
+          content:
+            application/json:
+              schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AdminCase" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/cases/{case}/decision:
+    post:
+      operationId: decideCase
+      summary: Decisão fundamentada
+      tags: [moderation]
+      parameters:
+        - { name: case, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CaseDecision" }
+      responses:
+        "204":
+          description: Feito
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/cases/{case}/appeal-decision:
+    post:
+      operationId: decideAppeal
+      summary: Julga o recurso
+      tags: [moderation]
+      parameters:
+        - { name: case, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AppealDecision" }
+      responses:
+        "204":
+          description: Feito
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/reading/sessions:
+    post:
+      operationId: startReading
+      summary: Abre a sessão de leitura e encerra a anterior
+      tags: [reading]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReadingStart" }
+      responses:
+        "201":
+          description: Ok
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReadingSession" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/reading/heartbeats:
+    post:
+      operationId: readingHeartbeat
+      summary: Sinal periódico de leitura ativa
+      tags: [reading]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReadingBeat" }
+      responses:
+        "200":
+          description: Ok
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReadingCredit" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/indicators:
+    get:
+      operationId: getIndicators
+      summary: Indicadores da plataforma
+      tags: [moderation]
+      responses:
+        "200":
+          description: Ok
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Indicators" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /admin/settings:
+    get:
+      operationId: getSettings
+      summary: Configurações da plataforma
+      tags: [moderation]
+      responses:
+        "200":
+          description: Ok
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: changeSettings
+      summary: Altera configurações da plataforma
+      tags: [moderation]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Settings" }
+      responses:
+        "200":
+          description: Ok
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/adult-content:
+    put:
+      operationId: setAdultContent
+      summary: Ativa ou desativa o conteúdo 18+ (só maiores de idade ativam)
+      tags: [account]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        "204": { description: Feito }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+
+  parameters:
+    Slug: { name: slug, in: path, required: true, schema: { $ref: "#/components/schemas/Slug" } }
+    ChapterId: { name: chapterId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+    BlockId: { name: blockId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+    ListId: { name: listId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+    Cursor: { name: cursor, in: query, schema: { type: string, maxLength: 200 } }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+
+  responses:
+    Error:
+      description: Erro
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+
+  schemas:
+    Slug: { type: string, maxLength: 100, pattern: "^[a-z0-9]+(-[a-z0-9]+)*$" }
+    Username: { type: string, maxLength: 40, pattern: "^[a-z0-9]+([._-][a-z0-9]+)*$" }
+    Id: { type: string, maxLength: 64, pattern: "^[A-Za-z0-9_-]+$" }
+    ErrorCode:
+      type: string
+      enum:
+        - validation_failed
+        - unauthenticated
+        - forbidden
+        - not_found
+        - conflict
+        - rate_limited
+        - internal
+    Error:
+      type: object
+      required: [code, message, requestId]
+      properties:
+        code: { $ref: "#/components/schemas/ErrorCode" }
+        message: { type: string }
+        requestId: { type: string }
+        fields:
+          type: object
+          additionalProperties: { type: string }
+    Account:
+      type: object
+      required: [id, email, roles, status, phoneVerified, username, name, adultEligible, adultContent, suspended, premiumUntil]
+      properties:
+        premiumUntil: { type: [integer, "null"], description: "Fim do período premium em milissegundos" }
+        adultEligible: { type: boolean }
+        adultContent: { type: boolean }
+        suspended: { type: boolean }
+        id: { type: string }
+        email: { type: string }
+        roles:
+          type: array
+          items: { type: string, enum: [reader, moderator, admin] }
+        status: { type: string, enum: [pending, active] }
+        phoneVerified: { type: boolean }
+        username: { type: [string, "null"] }
+        name: { type: [string, "null"] }
+    Session:
+      type: object
+      required: [token, expiresIn, account]
+      properties:
+        token: { type: string }
+        expiresIn: { type: integer, description: Segundos }
+        account: { $ref: "#/components/schemas/Account" }
+    Upload:
+      type: object
+      required: [uploadId, url, headers, expiresIn]
+      properties:
+        uploadId: { type: string }
+        url: { type: string, format: uri }
+        headers: { type: object, additionalProperties: { type: string } }
+        expiresIn: { type: integer, description: Segundos }
+    AgeRating:
+      type: string
+      enum: [Livre, "12+", "14+", "16+", "18+"]
+    BookInput:
+      type: object
+      required: [title, synopsis, category, tags, age, warnings]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
+        synopsis: { type: string, maxLength: 2000 }
+        category: { type: string, maxLength: 50 }
+        tags: { type: array, maxItems: 10, items: { type: string, minLength: 1, maxLength: 30 } }
+        age: { $ref: "#/components/schemas/AgeRating" }
+        warnings: { type: array, maxItems: 10, items: { type: string, minLength: 1, maxLength: 40 } }
+    BookUpdate:
+      allOf:
+        - { $ref: "#/components/schemas/BookInput" }
+        - { type: object, required: [version], properties: { version: { type: integer, minimum: 0 } } }
+    UploadRef:
+      type: object
+      required: [uploadId]
+      properties:
+        uploadId: { $ref: "#/components/schemas/Id" }
+    ChapterTitle:
+      type: object
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
+    ChapterInput:
+      type: object
+      required: [title, blocks, version]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 120 }
+        blocks: { type: array, maxItems: 2000, items: { $ref: "#/components/schemas/Block" } }
+        version: { type: integer, minimum: 0 }
+    ChapterOrder:
+      type: object
+      required: [chapterIds, version]
+      properties:
+        chapterIds: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/Id" } }
+        version: { type: integer, minimum: 0 }
+    BookState: { type: string, enum: [draft, published, archived, deleted, blocked] }
+    OwnBookSummary:
+      allOf:
+        - { $ref: "#/components/schemas/BookSummary" }
+        - type: object
+          required: [state, chapterCount]
+          properties:
+            state: { $ref: "#/components/schemas/BookState" }
+            chapterCount: { type: integer }
+    OwnChapter:
+      type: object
+      required: [id, title, status]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        title: { type: string }
+        status: { type: string, enum: [draft, changed, published] }
+    OwnBook:
+      type: object
+      required: [slug, title, author, category, tags, rating, age, coverUrl, synopsis, warnings, chapters, state, version, deleteAt]
+      properties:
+        slug: { $ref: "#/components/schemas/Slug" }
+        title: { type: string }
+        author: { $ref: "#/components/schemas/AuthorRef" }
+        category: { type: string }
+        tags: { type: array, items: { type: string } }
+        rating: { type: [number, "null"] }
+        age: { $ref: "#/components/schemas/AgeRating" }
+        coverUrl: { type: [string, "null"] }
+        synopsis: { type: string }
+        warnings: { type: array, items: { type: string } }
+        chapters: { type: array, items: { $ref: "#/components/schemas/OwnChapter" } }
+        state: { $ref: "#/components/schemas/BookState" }
+        version: { type: integer }
+        deleteAt: { type: [string, "null"], format: date-time }
+    DraftChapter:
+      type: object
+      required: [id, title, status, blocks, version]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        title: { type: string }
+        status: { type: string, enum: [draft, changed, published] }
+        blocks: { type: array, items: { $ref: "#/components/schemas/Block" } }
+        version: { type: integer }
+    BookSummary:
+      type: object
+      required: [slug, title, author, category, tags, rating, age, coverUrl]
+      properties:
+        slug: { type: string }
+        title: { type: string }
+        author: { $ref: "#/components/schemas/AuthorRef" }
+        category: { type: string }
+        tags: { type: array, items: { type: string } }
+        rating: { type: [number, "null"], minimum: 1, maximum: 5 }
+        age: { $ref: "#/components/schemas/AgeRating" }
+        coverUrl: { type: [string, "null"], format: uri }
+    Book:
+      allOf:
+        - $ref: "#/components/schemas/BookSummary"
+        - type: object
+          required: [synopsis, warnings, chapters]
+          properties:
+            synopsis: { type: string }
+            warnings: { type: array, items: { type: string } }
+            chapters: { type: array, items: { $ref: "#/components/schemas/ChapterSummary" } }
+    ChapterSummary:
+      type: object
+      required: [id, title, minutes, blockIds]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        minutes: { type: integer, minimum: 0 }
+        blockIds: { type: array, items: { type: string } }
+    Chapter:
+      allOf:
+        - $ref: "#/components/schemas/ChapterSummary"
+        - type: object
+          required: [blocks]
+          properties:
+            blocks: { type: array, items: { $ref: "#/components/schemas/Block" } }
+    Block:
+      type: object
+      required: [id, text]
+      properties:
+        id: { type: string }
+        text: { type: string }
+    AuthorRef:
+      type: object
+      required: [username, name]
+      properties:
+        username: { type: string }
+        name: { type: string }
+    CommentInput:
+      type: object
+      additionalProperties: false
+      required: [text, spoiler]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 2000 }
+        spoiler: { type: boolean }
+        blockId: { $ref: "#/components/schemas/Id" }
+        parentId: { $ref: "#/components/schemas/Id" }
+    Comment:
+      type: object
+      required: [id, author, byBookAuthor, text, spoiler, blockId, changed, likes, liked, canDelete, createdAt]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        author: { $ref: "#/components/schemas/AuthorRef" }
+        byBookAuthor: { type: boolean }
+        text: { type: string }
+        spoiler: { type: boolean }
+        blockId: { type: [string, "null"] }
+        changed: { type: boolean, description: O parágrafo comentado mudou ou foi removido }
+        likes: { type: integer }
+        liked: { type: boolean }
+        canDelete: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        replies: { type: array, items: { $ref: "#/components/schemas/Comment" } }
+    CommentPage:
+      type: object
+      required: [items, nextCursor, blockCounts, total]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Comment" } }
+        nextCursor: { type: [string, "null"] }
+        blockCounts: { type: object, additionalProperties: { type: integer } }
+        total: { type: integer }
+    Author:
+      allOf:
+        - $ref: "#/components/schemas/AuthorRef"
+        - type: object
+          required: [bio, avatarUrl, followers, following]
+          properties:
+            bio: { type: string }
+            avatarUrl: { type: [string, "null"], format: uri }
+            followers: { type: integer, minimum: 0 }
+            following: { type: integer, minimum: 0 }
+    ProgressInput:
+      type: object
+      additionalProperties: false
+      required: [chapterId, blockId, percent, readAt]
+      properties:
+        chapterId: { $ref: "#/components/schemas/Id" }
+        blockId: { $ref: "#/components/schemas/Id" }
+        percent: { type: integer, minimum: 0, maximum: 100, description: Percentual lido do capítulo }
+        readAt: { type: string, format: date-time, description: Instante da leitura no dispositivo; o servidor limita ao horário atual }
+    Progress:
+      type: object
+      required: [book, chapterId, chapterNumber, blockId, percent, readAt]
+      properties:
+        book: { $ref: "#/components/schemas/BookSummary" }
+        chapterId: { type: string }
+        chapterNumber: { type: [integer, "null"], description: Posição atual do capítulo no livro }
+        blockId: { type: string }
+        percent: { type: integer, minimum: 0, maximum: 100, description: Percentual lido do capítulo }
+        readAt: { type: string, format: date-time }
+    HistoryEntry:
+      type: object
+      required: [book, chapterId, chapterNumber, readAt]
+      properties:
+        book: { $ref: "#/components/schemas/BookSummary" }
+        chapterId: { type: string }
+        chapterNumber: { type: [integer, "null"], description: Posição atual do capítulo no livro }
+        readAt: { type: string, format: date-time }
+    Bookmark:
+      type: object
+      required: [chapterId, blockId, createdAt]
+      properties:
+        chapterId: { type: string }
+        blockId: { type: string }
+        createdAt: { type: string, format: date-time }
+    ReadingListInput:
+      type: object
+      additionalProperties: false
+      required: [name, public]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        public: { type: boolean }
+    SharedList:
+      type: object
+      required: [id, name, public, owner, books]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        public: { type: boolean }
+        owner:
+          type: object
+          required: [username, name]
+          properties:
+            username: { type: string }
+            name: { type: string }
+        books: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/BookSummary" } }
+    ReadingList:
+      type: object
+      required: [id, name, public, bookCount, preview]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        public: { type: boolean }
+        bookCount: { type: integer, minimum: 0 }
+        preview: { type: array, maxItems: 4, items: { $ref: "#/components/schemas/BookSummary" } }
+    ChapterRef:
+      type: object
+      required: [id, title]
+      properties:
+        id: { type: string }
+        title: { type: string }
+    Notification:
+      type: object
+      required: [id, type, createdAt, read, actor]
+      properties:
+        id: { type: string }
+        type: { type: string, enum: [follower, comment, reply, like, chapter, book] }
+        createdAt: { type: string, format: date-time }
+        read: { type: boolean }
+        actor: { $ref: "#/components/schemas/AuthorRef" }
+        book:
+          type: object
+          required: [slug, title]
+          properties:
+            slug: { type: string }
+            title: { type: string }
+        chapter: { $ref: "#/components/schemas/ChapterRef" }
+    NotificationPage:
+      type: object
+      required: [items, nextCursor, unread]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Notification" } }
+        nextCursor: { type: [string, "null"] }
+        unread: { type: integer, minimum: 0 }
+    NotificationPreferences:
+      type: object
+      required: [followers, comments, likes, chapters, books]
+      properties:
+        followers: { type: boolean }
+        comments: { type: boolean }
+        likes: { type: boolean }
+        chapters: { type: boolean }
+        books: { type: boolean }
+    FeedPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [type, createdAt, book]
+            properties:
+              type: { type: string, enum: [book, chapter] }
+              createdAt: { type: string, format: date-time }
+              book: { $ref: "#/components/schemas/BookSummary" }
+              chapter: { $ref: "#/components/schemas/ChapterRef" }
+        nextCursor: { type: [string, "null"] }
+    OwnRating:
+      type: object
+      required: [stars]
+      properties:
+        stars: { type: [integer, "null"], minimum: 1, maximum: 5 }
+    RatingInput:
+      type: object
+      additionalProperties: false
+      required: [stars]
+      properties:
+        stars: { type: integer, minimum: 1, maximum: 5 }
+    ReportInput:
+      type: object
+      additionalProperties: false
+      required: [targetType, targetId, reason]
+      properties:
+        targetType: { type: string, enum: [comment, book, profile] }
+        targetId: { type: string, maxLength: 200, description: "Id do comentário, slug da obra ou nome de usuário" }
+        reason: { type: string, enum: [spam, harassment, hate, sexual, violence, plagiarism, illegal, other] }
+        details: { type: string, maxLength: 1000 }
+        attachments: { type: array, maxItems: 3, items: { type: string } }
+    CaseStatement:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 4000 }
+    CaseDecision:
+      type: object
+      required: [outcome, rationale, measures]
+      properties:
+        outcome: { type: string, enum: [upheld, rejected] }
+        rationale: { type: string, minLength: 1, maxLength: 4000 }
+        measures:
+          type: array
+          maxItems: 3
+          items: { type: string, enum: [remove_book, suspend_account, close_account] }
+    AppealDecision:
+      type: object
+      required: [outcome, rationale]
+      properties:
+        outcome: { type: string, enum: [granted, denied] }
+        rationale: { type: string, minLength: 1, maxLength: 4000 }
+    Case:
+      type: object
+      required: [id, bookSlug, title, status, allegation, responseDueAt]
+      properties:
+        id: { type: string }
+        bookSlug: { type: string }
+        title: { type: string }
+        status: { type: string, enum: [awaiting_response, under_review, decided, appealed, closed] }
+        allegation: { type: string }
+        responseDueAt: { type: string, format: date-time }
+        response: { type: string }
+        outcome: { type: string, enum: [upheld, rejected] }
+        rationale: { type: string }
+        measures: { type: array, items: { type: string } }
+        appealDueAt: { type: string, format: date-time }
+        appeal: { type: string }
+        appealOutcome: { type: string, enum: [granted, denied] }
+        appealRationale: { type: string }
+    AdminCase:
+      allOf:
+        - $ref: "#/components/schemas/Case"
+        - type: object
+          required: [accused, priorUpheld]
+          properties:
+            accused: { type: string }
+            priorUpheld: { type: integer }
+    ReadingStart:
+      type: object
+      required: [slug, chapterId]
+      properties:
+        slug: { type: string }
+        chapterId: { type: string }
+    ReadingSession:
+      type: object
+      required: [sessionId, heartbeatSeconds, idleSeconds]
+      properties:
+        sessionId: { type: string }
+        heartbeatSeconds: { type: integer, minimum: 1 }
+        idleSeconds: { type: integer, minimum: 1 }
+    ReadingBeat:
+      type: object
+      required: [sessionId, seq, visible, idleSeconds]
+      properties:
+        sessionId: { type: string }
+        seq: { type: integer, minimum: 1, maximum: 1000000 }
+        visible: { type: boolean }
+        idleSeconds: { type: integer, minimum: 0, maximum: 86400 }
+    ReadingCredit:
+      type: object
+      required: [creditedSeconds]
+      properties:
+        creditedSeconds: { type: integer, minimum: 0 }
+    BookStats:
+      type: object
+      required: [readers, seconds, chapters]
+      properties:
+        readers: { type: integer, minimum: 0 }
+        seconds: { type: integer, minimum: 0 }
+        chapters:
+          type: array
+          items:
+            type: object
+            required: [chapterId, number, title, readers, seconds]
+            properties:
+              chapterId: { type: string }
+              number: { type: integer }
+              title: { type: string }
+              readers: { type: integer, minimum: 0 }
+              seconds: { type: integer, minimum: 0 }
+    Indicators:
+      type: object
+      required: [accounts, suspendedAccounts, publishedBooks, openReports, openCases, readers30d, readingSeconds30d]
+      properties:
+        accounts: { type: integer, minimum: 0 }
+        suspendedAccounts: { type: integer, minimum: 0 }
+        publishedBooks: { type: integer, minimum: 0 }
+        openReports: { type: integer, minimum: 0 }
+        openCases: { type: integer, minimum: 0 }
+        readers30d: { type: integer, minimum: 0 }
+        readingSeconds30d: { type: integer, minimum: 0 }
+    Settings:
+      type: object
+      required: [reading_heartbeat_seconds, reading_idle_seconds, reading_daily_limit_seconds, ad_every_chapters]
+      properties:
+        reading_heartbeat_seconds: { type: integer, minimum: 10, maximum: 120 }
+        reading_idle_seconds: { type: integer, minimum: 60, maximum: 900 }
+        reading_daily_limit_seconds: { type: integer, minimum: 3600, maximum: 86400 }
+        ad_every_chapters: { type: integer, minimum: 1, maximum: 20 }
+    ModerationReason:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    ReportDecision:
+      type: object
+      required: [decision, note]
+      properties:
+        decision: { type: string, enum: [dismiss, remove_content, suspend_user, open_case] }
+        note: { type: string, minLength: 1, maxLength: 500 }
+    AgeRevision:
+      type: object
+      required: [age, reason]
+      properties:
+        age: { type: string, enum: [Livre, "12+", "14+", "16+", "18+"] }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    AdminReport:
+      type: object
+      required: [id, targetType, reporter, owner, reason, details, evidence, bookSlug, attachments, status, createdAt, dueAt]
+      properties:
+        id: { type: string }
+        targetType: { type: string, enum: [comment, book, profile] }
+        reporter: { type: string }
+        owner: { type: string }
+        reason: { type: string }
+        details: { type: string }
+        evidence:
+          type: object
+          properties:
+            text: { type: string }
+            title: { type: string }
+            synopsis: { type: string }
+            username: { type: string }
+            name: { type: string }
+            bio: { type: string }
+        bookSlug: { type: [string, "null"] }
+        attachments: { type: array, items: { type: string } }
+        status: { type: string, enum: [open, dismissed, upheld, escalated] }
+        createdAt: { type: string, format: date-time }
+        dueAt: { type: string, format: date-time }
+    AdminUser:
+      type: object
+      required: [username, name, roles, status, suspended, createdAt]
+      properties:
+        username: { type: string }
+        name: { type: string }
+        roles: { type: array, items: { type: string } }
+        status: { type: string, enum: [pending, active] }
+        suspended: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    AuditEntry:
+      type: object
+      required: [id, actor, action, data, at]
+      properties:
+        id: { type: string }
+        actor: { type: string }
+        action: { type: string }
+        data: { type: object, additionalProperties: true }
+        at: { type: string, format: date-time }
+    Report:
+      type: object
+      required: [id, status, dueAt]
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [open] }
+        dueAt: { type: string, format: date-time }

@@ -1,0 +1,8 @@
+{application, mfw_core, [
+    {description, "MFW Core"},
+    {vsn, "0.1.0"},
+    {mod, {mfw_core_app, []}},
+    {registered, [mfw_core_sup]},
+    {applications, [kernel, stdlib, crypto, public_key, ssl, inets, ranch, cowboy, mongodb, eredis, amqp_client]},
+    {env, [{mc_worker_call_timeout, 5000}]}
+]}.

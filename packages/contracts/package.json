@@ -1,0 +1,22 @@
+{
+  "name": "@mfw/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "lint": "redocly lint",
+    "generate": "openapi-typescript --redocly redocly.yaml",
+    "typecheck": "tsc --noEmit",
+    "test": "pnpm lint && pnpm typecheck && node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "openapi-fetch": "0.17.0"
+  },
+  "devDependencies": {
+    "@redocly/cli": "2.99.0",
+    "@types/node": "^26.6.12",
+    "openapi-typescript": "7.13.0",
+    "typescript": "^5.9.3"
+  }
+}

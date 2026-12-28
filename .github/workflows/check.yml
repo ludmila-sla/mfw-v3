@@ -1,0 +1,35 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: "29"
+          rebar3-version: "3.28.1"
+      - run: make check
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: diagnostico
+          path: |
+            apps/web/test-results
+            services/core/_build/test/logs
+            services/financial/_build/test/logs
+          if-no-files-found: ignore

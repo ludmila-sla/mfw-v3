@@ -1,0 +1,5 @@
+{application, spike_drivers, [
+    {description, "STEP-010: avaliacao dos drivers"},
+    {vsn, "0.1.0"},
+    {applications, [kernel, stdlib, crypto, cowboy, mongodb, eredis, epgsql, amqp_client]}
+]}.

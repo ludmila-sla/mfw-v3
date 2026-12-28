@@ -1,0 +1,255 @@
+openapi: 3.1.0
+info:
+  title: MFW Financial API
+  version: 0.1.0
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+  description: A sessão é a mesma do Core; o Financial a confirma em `GET /me` do Core.
+servers:
+  - url: /v1
+security:
+  - bearerAuth: []
+tags:
+  - name: subscription
+    description: Assinatura
+  - name: earnings
+    description: Remuneração e saques do autor
+  - name: admin
+    description: Fechamento mensal
+paths:
+  /earnings:
+    get:
+      operationId: getEarnings
+      summary: Saldos e períodos do próprio autor
+      tags: [earnings]
+      responses:
+        "200":
+          description: Ganhos
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Earnings" }
+        4XX: { $ref: "#/components/responses/Error" }
+  /withdrawals:
+    get:
+      operationId: listWithdrawals
+      summary: Saques do próprio autor
+      tags: [earnings]
+      responses:
+        "200":
+          description: Saques
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Withdrawal" } }
+        4XX: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: requestWithdrawal
+      summary: Solicita saque PIX (exige maioridade)
+      tags: [earnings]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [requestId, amountCents, pixKey]
+              properties:
+                requestId: { type: string, minLength: 8, maxLength: 64, description: Idempotência }
+                amountCents: { type: integer, minimum: 1 }
+                pixKey: { type: string, minLength: 5, maxLength: 140 }
+      responses:
+        "201":
+          description: Saque registrado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Withdrawal" }
+        4XX: { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /admin/periods:
+    get:
+      operationId: listPeriods
+      summary: Meses fechados
+      tags: [admin]
+      responses:
+        "200":
+          description: Períodos
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Period" } }
+        4XX: { $ref: "#/components/responses/Error" }
+  /admin/periods/{month}/close:
+    post:
+      operationId: closePeriod
+      summary: Calcula o fundo de um mês encerrado
+      tags: [admin]
+      parameters:
+        - { name: month, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [adRevenueCents]
+              properties:
+                adRevenueCents: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: Período
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Period" }
+        4XX: { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /admin/periods/{month}/release:
+    post:
+      operationId: releasePeriod
+      summary: Torna disponíveis os valores pendentes do mês
+      tags: [admin]
+      parameters:
+        - { name: month, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Liberado }
+        4XX: { $ref: "#/components/responses/Error" }
+  /subscription:
+    get:
+      operationId: getSubscription
+      summary: Situação da assinatura
+      tags: [subscription]
+      responses:
+        "200":
+          description: Situação
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Subscription" }
+        4XX: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: startSubscription
+      summary: Inicia o checkout
+      tags: [subscription]
+      responses:
+        "201":
+          description: Checkout criado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Checkout" }
+        4XX: { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: cancelSubscription
+      summary: Cancela a renovação; o período pago continua valendo
+      tags: [subscription]
+      responses:
+        "204": { description: Cancelada }
+        4XX: { $ref: "#/components/responses/Error" }
+  /webhooks/payments:
+    post:
+      operationId: paymentWebhook
+      summary: Notificação assinada do provedor de pagamento
+      tags: [subscription]
+      security: []
+      parameters:
+        - name: x-signature
+          in: header
+          required: true
+          description: "`t=<unix>,v1=<HMAC-SHA256 hex de t.corpo>`, tolerância de 5 minutos"
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PaymentEvent" }
+      responses:
+        "204": { description: Aplicado ou repetido }
+        4XX: { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  responses:
+    Error:
+      description: Erro
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [code, message, requestId]
+      properties:
+        code:
+          type: string
+          enum: [validation_failed, unauthenticated, forbidden, not_found, conflict, unavailable, internal]
+        message: { type: string }
+        requestId: { type: string }
+    Subscription:
+      type: object
+      required: [status, premiumUntil, priceCents]
+      properties:
+        status: { type: string, enum: [inactive, active, canceled] }
+        premiumUntil: { type: [integer, "null"] }
+        priceCents: { type: [integer, "null"] }
+    Checkout:
+      type: object
+      required: [subscriptionId, checkoutUrl]
+      properties:
+        subscriptionId: { type: string }
+        checkoutUrl: { type: string, format: uri }
+    PaymentEvent:
+      type: object
+      required: [id, type, data]
+      properties:
+        id: { type: string }
+        type: { type: string, enum: [subscription.paid, subscription.canceled, payment.refunded] }
+        data:
+          type: object
+          required: [subscriptionId]
+          properties:
+            subscriptionId: { type: string }
+            paymentId: { type: string }
+            amountCents: { type: integer, minimum: 1 }
+            periodEnd: { type: integer, description: Milissegundos }
+    Earnings:
+      type: object
+      required: [pendingCents, availableCents, periods]
+      properties:
+        pendingCents: { type: integer }
+        availableCents: { type: integer }
+        periods:
+          type: array
+          items:
+            type: object
+            required: [month, milliseconds, amountCents, released]
+            properties:
+              month: { type: string }
+              milliseconds: { type: integer }
+              amountCents: { type: integer }
+              released: { type: boolean }
+    Withdrawal:
+      type: object
+      required: [id, amountCents, pixKey, status, createdAt]
+      properties:
+        id: { type: string }
+        amountCents: { type: integer }
+        pixKey: { type: string, description: Mascarada }
+        status: { type: string, enum: [requested, paid, failed] }
+        createdAt: { type: integer }
+    Period:
+      type: object
+      required: [month, adRevenueCents, subscriptionRevenueCents, fundCents, milliseconds, released]
+      properties:
+        month: { type: string }
+        adRevenueCents: { type: integer }
+        subscriptionRevenueCents: { type: integer }
+        fundCents: { type: integer }
+        milliseconds: { type: integer }
+        released: { type: boolean }

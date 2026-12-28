@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "mfw",
+      "credentials": [{ "accessKey": "mfw", "secretKey": "mfw-local-only" }],
+      "actions": ["Admin", "Read", "Write", "List"]
+    }
+  ]
+}

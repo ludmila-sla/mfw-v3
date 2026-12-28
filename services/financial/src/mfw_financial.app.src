@@ -1,0 +1,8 @@
+{application, mfw_financial, [
+    {description, "MFW Financial"},
+    {vsn, "0.1.0"},
+    {mod, {fin_app, []}},
+    {registered, [fin_sup]},
+    {applications, [kernel, stdlib, crypto, inets, ssl, ranch, cowboy, epgsql, amqp_client]},
+    {env, []}
+]}.
