@@ -7,6 +7,8 @@ for (const width of [360, 768, 1440]) {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+    // O AdSense real devolve 400 para o cliente de teste; o script vazio mantém o teste sem rede externa.
+    await page.route("**/pagead2.googlesyndication.com/**", (route) => route.fulfill({ contentType: "text/javascript", headers: { "access-control-allow-origin": "*" }, body: "" }));
     await page.setViewportSize({ width, height: 800 });
     for (const path of pages) {
       await page.goto(path);
