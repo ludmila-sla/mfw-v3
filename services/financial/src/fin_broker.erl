@@ -52,7 +52,10 @@ names(Prefix) ->
 declare(Channel, #{exchange := Exchange, queue := Queue, dead := Dead, dead_queue := DeadQueue,
         core := Core, core_dead := CoreDead, core_dead_queue := CoreDeadQueue}) ->
     ok = queue(Channel, Exchange, Core, CoreDead, CoreDeadQueue, <<"#">>),
-    queue(Channel, Exchange, Queue, Dead, DeadQueue, <<"reading.*">>).
+    ok = queue(Channel, Exchange, Queue, Dead, DeadQueue, <<"reading.*">>),
+    #'queue.bind_ok'{} = amqp_channel:call(Channel,
+        #'queue.bind'{queue = Queue, exchange = Exchange, routing_key = <<"account.*">>}),
+    ok.
 
 queue(Channel, Exchange, Queue, Dead, DeadQueue, Key) ->
     #'exchange.declare_ok'{} = amqp_channel:call(Channel,

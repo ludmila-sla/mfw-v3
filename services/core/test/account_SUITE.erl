@@ -22,7 +22,10 @@
     phone_and_ip_limits/1,
     expirations/1,
     signed_birth_date_rejected/1,
-    cached_keys_survive_outage/1
+    cached_keys_survive_outage/1,
+    suspended_account_is_not_recreated/1,
+    deleted_account_can_return/1,
+    reinstating_a_purged_account_lifts_the_ban/1
 ]).
 
 -define(CLIENT, <<"test-client">>).
@@ -44,7 +47,10 @@ all() ->
         phone_and_ip_limits,
         expirations,
         signed_birth_date_rejected,
-        cached_keys_survive_outage
+        cached_keys_survive_outage,
+        suspended_account_is_not_recreated,
+        deleted_account_can_return,
+        reinstating_a_purged_account_lifts_the_ban
     ].
 
 init_per_suite(Config) ->
@@ -93,6 +99,45 @@ end_per_testcase(_Case, _Config) ->
     true = os:unsetenv("MFW_GOOGLE_CLIENT_ID"),
     true = os:unsetenv("MFW_GOOGLE_JWKS_URL"),
     ok.
+
+suspended_account_is_not_recreated(Config) ->
+    Phone = <<"+5511933333333">>,
+    Ana = active_account(Config, <<"ana">>, Phone),
+    purge(Ana, #{<<"suspendedAt">> => mfw_clock:now()}),
+    Accounts = mfw_db:count(<<"users">>, #{}),
+    Id = sign(?config(key, Config), <<"k1">>, claims(<<"ana">>)),
+    {403, #{<<"message">> := Refusal}} = post(none, "/v1/auth/google", #{idToken => Id}),
+    ?assertMatch({_, _}, binary:match(Refusal, <<"suporte@mfw.local">>)),
+    ?assertEqual(Accounts, mfw_db:count(<<"users">>, #{})),
+    Bia = login(Config, <<"bia">>),
+    {400, #{<<"fields">> := #{<<"phone">> := Blocked}}} =
+        post(Bia, "/v1/me/phone", #{phone => Phone}),
+    ?assertMatch({_, _}, binary:match(Blocked, <<"suporte@mfw.local">>)).
+
+deleted_account_can_return(Config) ->
+    Ana = active_account(Config, <<"ana">>, <<"+5511944444444">>),
+    purge(Ana, #{}),
+    Again = login(Config, <<"ana">>),
+    ?assertMatch(#{<<"status">> := <<"pending">>}, me(Again)),
+    ?assertEqual(0, mfw_db:count(<<"bans">>, #{})).
+
+reinstating_a_purged_account_lifts_the_ban(Config) ->
+    Ana = active_account(Config, <<"ana">>, <<"+5511955555555">>),
+    purge(Ana, #{<<"suspendedAt">> => mfw_clock:now()}),
+    ?assertEqual(2, mfw_db:count(<<"bans">>, #{})),
+    ok = mfw_admin:reinstate(#{<<"_id">> => <<"equipe">>}, mfw_users:get(Ana)),
+    ?assertEqual(0, mfw_db:count(<<"bans">>, #{})).
+
+active_account(Config, Name, Phone) ->
+    Token = login(Config, Name),
+    ok = verify_phone(Token, Phone),
+    {200, #{<<"id">> := Id}} = register_user(Token, Name),
+    Id.
+
+purge(Id, Extra) ->
+    {ok, _} = mfw_users:set(Id, Extra#{<<"deleteAt">> => mfw_clock:now()}),
+    ok = mfw_privacy:purge(),
+    ?assertMatch(#{<<"status">> := <<"deleted">>}, mfw_users:get(Id)).
 
 full_flow(Config) ->
     Token = login(Config, <<"ana">>),

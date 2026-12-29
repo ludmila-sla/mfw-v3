@@ -66,8 +66,7 @@ config() ->
 
 presign(Verb, Endpoint, Path, Headers, Time, Expires) ->
     #{s3_access_key := Access, s3_secret_key := Secret, s3_region := Region} = config(),
-    #{host := Host, port := Port} = uri_string:parse(Endpoint),
-    HostHeader = <<Host/binary, ":", (integer_to_binary(Port))/binary>>,
+    HostHeader = host_header(uri_string:parse(Endpoint)),
     {{Y, Mo, D}, {H, Mi, S}} = calendar:system_time_to_universal_time(Time, second),
     Day = iolist_to_binary(io_lib:format("~4..0b~2..0b~2..0b", [Y, Mo, D])),
     Stamp = iolist_to_binary(io_lib:format("~sT~2..0b~2..0b~2..0bZ", [Day, H, Mi, S])),
@@ -88,6 +87,11 @@ presign(Verb, Endpoint, Path, Headers, Time, Expires) ->
         <<"AWS4", Secret/binary>>, [Day, Region, <<"s3">>, <<"aws4_request">>]),
     Signature = hex(crypto:mac(hmac, sha256, SigningKey, ToSign)),
     <<Endpoint/binary, Path/binary, "?", Query/binary, "&X-Amz-Signature=", Signature/binary>>.
+
+host_header(#{scheme := <<"https">>, host := Host, port := 443}) -> Host;
+host_header(#{scheme := <<"http">>, host := Host, port := 80}) -> Host;
+host_header(#{host := Host, port := Port}) -> <<Host/binary, ":", (integer_to_binary(Port))/binary>>;
+host_header(#{host := Host}) -> Host.
 
 hex(Bytes) ->
     binary:encode_hex(Bytes, lowercase).

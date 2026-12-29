@@ -50,6 +50,10 @@ export interface components {
             premiumUntil: number | null;
             version: number;
         };
+        /** @description Pedido de exclusão de conta; o Financial cancela a renovação da assinatura */
+        AccountDeletionRequested: {
+            userId: string;
+        };
         CommentCreated: {
             commentId: string;
             bookId: string;

@@ -4,7 +4,7 @@ info:
   version: 0.1.0
   description: |
     Exchange topic `<prefixo>.events`. O Core consome `<prefixo>.core` (todos os eventos) e o
-    Financial consome `<prefixo>.financial` (`reading.*`). Cada fila tem sua própria dead-letter.
+    Financial consome `<prefixo>.financial` (`reading.*` e `account.*`). Cada fila tem sua própria dead-letter.
   license:
     name: Proprietary
     identifier: LicenseRef-Proprietary
@@ -63,6 +63,12 @@ components:
         userId: { type: string }
         premiumUntil: { type: [integer, "null"] }
         version: { type: integer, minimum: 1 }
+    AccountDeletionRequested:
+      type: object
+      description: Pedido de exclusão de conta; o Financial cancela a renovação da assinatura
+      required: [userId]
+      properties:
+        userId: { type: string }
     CommentCreated:
       type: object
       required: [commentId, bookId, chapterId, userId]

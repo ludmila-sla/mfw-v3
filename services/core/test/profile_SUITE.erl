@@ -3,11 +3,11 @@
 -include_lib("stdlib/include/assert.hrl").
 
 -export([all/0, init_per_testcase/2, end_per_testcase/2]).
--export([edit_profile/1, avatar_upload/1, invalid_uploads/1]).
+-export([edit_profile/1, avatar_upload/1, invalid_uploads/1, abandoned_uploads/1]).
 
 -define(PNG, <<16#89, "PNG\r\n", 16#1A, "\n", 0:256>>).
 
-all() -> [edit_profile, avatar_upload, invalid_uploads].
+all() -> [edit_profile, avatar_upload, invalid_uploads, abandoned_uploads].
 
 init_per_testcase(_Case, Config) ->
     ok = mfw_test:start(),
@@ -69,3 +69,14 @@ invalid_uploads(_Config) ->
     {Id, 200} = upload(Ana, <<"image/png">>, Html, byte_size(Html)),
     ?assertMatch({400, #{<<"fields">> := #{<<"uploadId">> := _}}},
         mfw_test:put(Ana, "/me/avatar", #{uploadId => Id})).
+
+abandoned_uploads(_Config) ->
+    Ana = mfw_test:user(<<"ana">>),
+    {Old, 200} = upload(Ana, <<"image/png">>, ?PNG, byte_size(?PNG)),
+    {Recent, 200} = upload(Ana, <<"image/png">>, ?PNG, byte_size(?PNG)),
+    _ = mfw_db:update(<<"uploads">>, #{<<"_id">> => Old}, #{<<"$set">> => #{<<"createdAt">> => 0}}),
+    ok = mfw_uploads:purge(),
+    ?assertEqual(not_found, mfw_s3:get(<<"staging/", Old/binary>>)),
+    ?assertEqual(undefined, mfw_db:find_one(<<"uploads">>, #{<<"_id">> => Old})),
+    ?assertMatch({ok, _}, mfw_s3:get(<<"staging/", Recent/binary>>)),
+    ?assertMatch({200, _}, mfw_test:put(Ana, "/me/avatar", #{uploadId => Recent})).

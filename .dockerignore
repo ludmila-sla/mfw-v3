@@ -1,0 +1,16 @@
+**/node_modules
+**/_build
+**/.next
+**/.expo
+**/dist
+**/test-results
+**/playwright-report
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.env
+.git
+apps/mobile
+docs
+deploy/backups

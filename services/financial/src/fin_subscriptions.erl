@@ -2,6 +2,8 @@
 
 -export([status/1, start/1, cancel/1, apply_event/1]).
 
+-include_lib("kernel/include/logger.hrl").
+
 -define(MS(Column), "(extract(epoch FROM " Column ") * 1000)::bigint").
 
 -spec status(binary()) -> map().
@@ -41,33 +43,56 @@ start(UserId) ->
 
 -spec cancel(binary()) -> ok | {error, not_found | unavailable}.
 cancel(UserId) ->
-    #{payment_provider := Provider} = persistent_term:get(fin_config),
-    Current = fin_db:transaction(fun(Connection) -> latest(Connection, UserId) end),
-    case Current of
-        none ->
+    Subscriptions = fin_db:transaction(fun(Connection) ->
+        {_, Rows} = fin_db:query(Connection,
+            "SELECT id FROM subscriptions WHERE user_id = $1", [UserId]),
+        [Id || {Id} <- Rows]
+    end),
+    case Subscriptions of
+        [] ->
             {error, not_found};
-        _ when Provider =:= undefined ->
-            {error, unavailable};
-        {Id, _} ->
-            ok = Provider:cancel(Id),
-            fin_db:transaction(fun(Connection) ->
-                {_, _} = fin_db:query(Connection,
-                    "UPDATE subscriptions SET canceled_at = COALESCE(canceled_at, now()) "
-                    "WHERE user_id = $1", [UserId]),
-                ok
-            end)
+        _ ->
+            case lists:all(fun(Id) -> cancel_at_provider(Id) =:= ok end, Subscriptions) of
+                true -> mark_canceled(Subscriptions);
+                false -> {error, unavailable}
+            end
     end.
 
--spec apply_event(map()) -> ok | duplicate | {error, invalid | not_found}.
+cancel_at_provider(Subscription) ->
+    case persistent_term:get(fin_config) of
+        #{payment_provider := undefined} ->
+            {error, unavailable};
+        #{payment_provider := Provider} ->
+            try
+                ok = Provider:cancel(Subscription)
+            catch
+                Class:Reason ->
+                    ?LOG_WARNING(#{event => provider_cancel_failed, class => Class,
+                        reason => Reason}),
+                    {error, unavailable}
+            end
+    end.
+
+mark_canceled(Subscriptions) ->
+    fin_db:transaction(fun(Connection) ->
+        lists:foreach(fun(Id) ->
+            {1, _} = fin_db:query(Connection,
+                "UPDATE subscriptions SET canceled_at = COALESCE(canceled_at, now()) "
+                "WHERE id = $1", [Id])
+        end, Subscriptions)
+    end).
+
+-spec apply_event(map()) -> ok | duplicate | {error, invalid | not_found | unavailable}.
 apply_event(#{<<"id">> := EventId, <<"type">> := Type,
         <<"data">> := #{<<"subscriptionId">> := Subscription} = Data})
         when is_binary(EventId), is_binary(Subscription) ->
     case valid(Type, Data) of
         true ->
             try
-                fin_db:transaction(fun(Connection) ->
+                Outcome = fin_db:transaction(fun(Connection) ->
                     once(Connection, EventId, Type, Subscription, Data)
-                end)
+                end),
+                stop_renewal(Type, Subscription, Outcome)
             catch
                 throw:{subscription, Reason} -> {error, Reason}
             end;
@@ -76,6 +101,20 @@ apply_event(#{<<"id">> := EventId, <<"type">> := Type,
     end;
 apply_event(_) ->
     {error, invalid}.
+
+stop_renewal(<<"subscription.paid">>, Subscription, Outcome) ->
+    Canceled = fin_db:transaction(fun(Connection) ->
+        {_, Rows} = fin_db:query(Connection,
+            "SELECT id FROM subscriptions WHERE id = $1 AND canceled_at IS NOT NULL",
+            [Subscription]),
+        Rows =/= []
+    end),
+    case Canceled andalso cancel_at_provider(Subscription) of
+        {error, unavailable} -> {error, unavailable};
+        _ -> Outcome
+    end;
+stop_renewal(_, _, Outcome) ->
+    Outcome.
 
 valid(<<"subscription.canceled">>, _) ->
     true;

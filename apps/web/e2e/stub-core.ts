@@ -31,6 +31,8 @@ const studio = (token: string) => {
 
 const accounts = new Map<string, Record<string, unknown>>();
 const decided = new Set<string>();
+const leaving = new Set<string>();
+const exported = new Set<string>();
 const responded = new Set<string>();
 const openCase = { id: "c1", bookSlug: "obra", title: "Obra denunciada", status: "awaiting_response", allegation: "Trecho copiado", responseDueAt: "2099-01-01T00:00:00Z" };
 const openReport = { id: "ana:book:1", targetType: "book", reporter: "ana", owner: "caio.meireles", reason: "plagiarism", details: "", evidence: { title: "Obra copiada" }, bookSlug: null, attachments: [], status: "open", createdAt: "2026-12-28T12:00:00Z", dueAt: "2027-01-02T12:00:00Z" };
@@ -169,6 +171,26 @@ createServer(async (request, response) => {
       decided.add(token);
       return reply(204);
     }
+  }
+  if (route === "POST /v1/me/deletion") {
+    leaving.add(token);
+    return reply(200, { deleteAt: "2027-01-28T12:00:00Z" });
+  }
+  if (route === "DELETE /v1/me/deletion") {
+    if (token.startsWith("leaving-late")) return reply(409, { code: "conflict", message: "Conflito" });
+    leaving.delete(token);
+    return reply(204);
+  }
+  if (route === "GET /v1/me" && token.startsWith("leaving"))
+    return reply(200, { ...current, status: "active", username: "helena.vaz", deleteAt: leaving.has(token) || token.startsWith("leaving-late") ? "2027-01-28T12:00:00Z" : null });
+  if (route.startsWith("GET /v1/test/exported/"))
+    return reply(200, { asked: exported.has(route.split("/").pop()!) });
+  if (route === "GET /v1/me/export" && token?.startsWith("limited")) return reply(429, { code: "rate_limited", message: "Muitas requisições" });
+  if (route === "GET /v1/me/export") return reply(200, { account: { email: "ana@example.com" } });
+  if (route === "GET /v1/export") {
+    exported.add(token!);
+    if (token.startsWith("leaving-late")) return reply(503, { code: "unavailable", message: "Indisponível" });
+    return reply(200, { subscriptions: [], payments: [], earnings: { pendingCents: 0, availableCents: 0, periods: [] }, ledger: [], withdrawals: [], readingTime: [] });
   }
   if (route === "GET /v1/me") return reply(200, token.startsWith("author") ? { ...current, status: "active", username: "helena.vaz" } : current);
   const social = relation(token);

@@ -35,11 +35,11 @@ load() ->
         pg_port => port("MFW_PG_PORT", "5433"),
         pg_database => text("MFW_PG_DATABASE", "mfw_financial"),
         pg_user => text("MFW_PG_USER", "postgres"),
-        pg_password => text("MFW_PG_PASSWORD", ""),
+        pg_password => secret("MFW_PG_PASSWORD", ""),
         rabbit_host => text("MFW_RABBIT_HOST", "127.0.0.1"),
         rabbit_port => port("MFW_RABBIT_PORT", "5673"),
         rabbit_user => binary("MFW_RABBIT_USER", "guest"),
-        rabbit_password => binary("MFW_RABBIT_PASSWORD", "guest"),
+        rabbit_password => unicode:characters_to_binary(secret("MFW_RABBIT_PASSWORD", "guest")),
         events_prefix => binary("MFW_EVENTS_PREFIX", "mfw"),
         core_url => text("MFW_CORE_URL", "http://127.0.0.1:8080/v1"),
         payment_provider => provider("MFW_PAYMENT_PROVIDER"),
@@ -64,7 +64,9 @@ share(Name) ->
 provider(Name) ->
     case text(Name, "") of
         "" -> undefined;
-        "fake" -> fin_payment_fake;
+        "fake" ->
+            production() andalso error({invalid_config, Name}),
+            fin_payment_fake;
         _ -> error({invalid_config, Name})
     end.
 
@@ -78,6 +80,16 @@ required(Name, Default) ->
     case string:to_integer(text(Name, Default)) of
         {Value, ""} when Value > 0 -> Value;
         _ -> error({invalid_config, Name})
+    end.
+
+production() ->
+    text("MFW_ENV", "development") =:= "production".
+
+secret(Name, Local) ->
+    Value = text(Name, Local),
+    case production() andalso Value =:= Local of
+        true -> error({invalid_config, Name});
+        false -> Value
     end.
 
 binary(Name, Default) ->

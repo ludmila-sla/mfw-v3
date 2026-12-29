@@ -18,14 +18,23 @@
 login(IdToken) ->
     case mfw_google:verify(IdToken) of
         {ok, #{sub := Sub, email := Email}} ->
-            User = mfw_users:find_or_create(Sub, Email),
-            Token = mfw_session:create(maps:get(<<"_id">>, User)),
-            {ok, #{token => Token, expiresIn => mfw_session:ttl(), account => view(User)}};
+            case mfw_bans:banned(google, Sub) andalso not mfw_users:registered(Sub) of
+                true -> {denied, barred(<<"Este cadastro não é permitido."/utf8>>)};
+                false -> open_session(mfw_users:find_or_create(Sub, Email))
+            end;
         {error, invalid} ->
             {error, unauthenticated};
         {error, unavailable} ->
             {error, internal, 503}
     end.
+
+open_session(#{<<"_id">> := UserId} = User) ->
+    Token = mfw_session:create(UserId),
+    {ok, #{token => Token, expiresIn => mfw_session:ttl(), account => view(User)}}.
+
+barred(Reason) ->
+    #{support_email := Email} = persistent_term:get(mfw_config),
+    <<Reason/binary, " Se acha que erramos, escreva para ", Email/binary, ".">>.
 
 -spec request_code(map(), binary(), binary()) -> mfw_handler:result().
 request_code(#{<<"_id">> := UserId} = User, Phone, Ip) ->
@@ -36,7 +45,7 @@ request_code(#{<<"_id">> := UserId} = User, Phone, Ip) ->
             {invalid, #{phone => <<"Use o formato internacional, como +5511999999999"/utf8>>}};
         {true, _} ->
             mfw_bans:banned(phone, Phone) andalso
-                mfw_reply:invalid(phone, <<"Este número não pode ser usado"/utf8>>),
+                mfw_reply:invalid(phone, barred(<<"Este número não pode ser usado."/utf8>>)),
             Limits = [
                 {[<<"sms:user:">>, UserId], 3, 600},
                 {[<<"sms:pair:">>, UserId, <<":">>, Phone], 3, 86400},
@@ -55,8 +64,10 @@ send_code(UserId, Phone) ->
     <<"1">> = mfw_redis:q(
         ["EVAL", ?STORE_SCRIPT, 1, code_key(UserId), Phone, digest(Code), ?CODE_SECONDS]
     ),
-    ok = mfw_sms:send(Phone, Code),
-    no_content.
+    case mfw_sms:send(Phone, Code) of
+        ok -> no_content;
+        unavailable -> {error, internal, 503}
+    end.
 
 -spec verify_phone(binary(), binary()) -> mfw_handler:result().
 verify_phone(UserId, Code) ->
@@ -112,7 +123,8 @@ register(UserId, Username, Name0, BirthDate) ->
 
 activate(UserId, Profile) ->
     #{<<"googleSub">> := Sub} = mfw_users:get(UserId),
-    mfw_bans:banned(google, Sub) andalso mfw_reply:stop(forbidden),
+    mfw_bans:banned(google, Sub) andalso
+        mfw_reply:deny(barred(<<"Este cadastro não é permitido."/utf8>>)),
     case mfw_users:activate(UserId, Profile) of
         {ok, User} ->
             {ok, view(User)};
@@ -150,8 +162,14 @@ view(#{<<"_id">> := Id, <<"email">> := Email, <<"roles">> := Roles, <<"status">>
         name => maps:get(<<"name">>, User, null),
         adultEligible => mfw_age:adult(User),
         adultContent => mfw_age:adult(User) andalso maps:get(<<"adultOptIn">>, User, false),
-        premiumUntil => mfw_premium:until(User)
+        premiumUntil => mfw_premium:until(User),
+        deleteAt => deletion(User)
     }.
+
+deletion(#{<<"deleteAt">> := At}) ->
+    mfw_page:time(At);
+deletion(_) ->
+    null.
 
 code_key(UserId) ->
     [<<"phone-code:">>, UserId].

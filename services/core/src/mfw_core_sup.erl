@@ -10,6 +10,7 @@ start_link(Config) ->
 
 -spec init(mfw_config:config()) -> {ok, {supervisor:sup_flags(), [supervisor:child_spec()]}}.
 init(Config) ->
+    ok = mfw_metrics:table(),
     Children = [
         dependency(mfw_mongo, mfw_mongo:spec(Config)),
         dependency(mfw_redis, mfw_redis:spec(Config)),

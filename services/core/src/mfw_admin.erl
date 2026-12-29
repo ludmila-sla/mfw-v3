@@ -41,6 +41,10 @@ reinstate(#{<<"_id">> := Actor}, #{<<"_id">> := Id} = User) ->
     Id =/= Actor orelse mfw_reply:stop(forbidden),
     is_map_key(<<"closedAt">>, User) andalso mfw_reply:stop(conflict),
     {ok, _} = mfw_users:unset(Id, <<"suspendedAt">>),
+    ok = case User of
+        #{<<"status">> := <<"deleted">>} -> mfw_bans:remove(User);
+        _ -> ok
+    end,
     mfw_audit:record(Actor, <<"user.reinstated">>, #{<<"userId">> => Id}).
 
 -spec close(map(), map()) -> ok.

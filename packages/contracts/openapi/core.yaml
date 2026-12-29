@@ -98,6 +98,48 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
+  /me/export:
+    get:
+      operationId: exportAccount
+      summary: Exporta os dados pessoais da conta (até 5.000 itens por coleção)
+      tags: [account]
+      responses:
+        "200":
+          description: Dados da conta
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/deletion:
+    post:
+      operationId: requestAccountDeletion
+      summary: Agenda a exclusão da conta em 30 dias e cancela a renovação da assinatura
+      tags: [account]
+      responses:
+        "200":
+          description: Exclusão agendada
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleteAt]
+                properties:
+                  deleteAt: { type: string, format: date-time }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: cancelAccountDeletion
+      summary: Cancela a exclusão agendada
+      tags: [account]
+      responses:
+        "204": { description: Exclusão cancelada }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
   /me/phone:
     post:
       operationId: requestPhoneCode
@@ -941,6 +983,97 @@ paths:
       responses:
         "204": { description: Feito }
         "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/offline/devices:
+    get:
+      operationId: listOfflineDevices
+      summary: Aparelhos com leitura offline
+      tags: [reading]
+      responses:
+        "200":
+          description: Aparelhos
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/OfflineDevice" } }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/offline/devices/{deviceId}:
+    put:
+      operationId: authorizeOfflineDevice
+      summary: Autoriza ou renova a leitura offline de um aparelho
+      tags: [reading]
+      parameters:
+        - { name: deviceId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 60 }
+      responses:
+        "200":
+          description: Autorização
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [expiresAt]
+                properties:
+                  expiresAt: { type: integer, description: Milissegundos }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: removeOfflineDevice
+      summary: Remove o aparelho
+      tags: [reading]
+      parameters:
+        - { name: deviceId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+      responses:
+        "204": { description: Feito }
+        "401": { $ref: "#/components/responses/Error" }
+        default: { $ref: "#/components/responses/Error" }
+
+  /me/offline/sync:
+    post:
+      operationId: syncOfflineReading
+      summary: Envia o tempo lido sem conexão; reenviar não credita de novo
+      tags: [reading]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deviceId, events]
+              properties:
+                deviceId: { $ref: "#/components/schemas/Id" }
+                events: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/OfflineEvent" } }
+      responses:
+        "200":
+          description: Resultado por evento
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/OfflineResult" } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
         default: { $ref: "#/components/responses/Error" }
 
   /me/progress:
@@ -1984,9 +2117,10 @@ components:
           additionalProperties: { type: string }
     Account:
       type: object
-      required: [id, email, roles, status, phoneVerified, username, name, adultEligible, adultContent, suspended, premiumUntil]
+      required: [id, email, roles, status, phoneVerified, username, name, adultEligible, adultContent, suspended, premiumUntil, deleteAt]
       properties:
         premiumUntil: { type: [integer, "null"], description: "Fim do período premium em milissegundos" }
+        deleteAt: { type: [string, "null"], format: date-time, description: "Data agendada para a exclusão da conta" }
         adultEligible: { type: boolean }
         adultContent: { type: boolean }
         suspended: { type: boolean }
@@ -2373,6 +2507,29 @@ components:
           properties:
             accused: { type: string }
             priorUpheld: { type: integer }
+    OfflineDevice:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+    OfflineEvent:
+      type: object
+      required: [eventId, slug, chapterId, startedAt, endedAt, activeSeconds]
+      properties:
+        eventId: { type: string, minLength: 8, maxLength: 64 }
+        slug: { type: string }
+        chapterId: { type: string }
+        startedAt: { type: integer }
+        endedAt: { type: integer }
+        activeSeconds: { type: integer, minimum: 0, maximum: 14400 }
+    OfflineResult:
+      type: object
+      required: [eventId, status, creditedSeconds]
+      properties:
+        eventId: { type: string }
+        status: { type: string, enum: [credited, duplicate, rejected] }
+        creditedSeconds: { type: integer, minimum: 0 }
     ReadingStart:
       type: object
       required: [slug, chapterId]

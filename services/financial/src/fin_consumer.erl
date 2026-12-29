@@ -73,8 +73,14 @@ subscribe(#{queue := Queue} = Names) ->
     Channel.
 
 consume(Payload, Attempts) ->
+    ok = logger:set_process_metadata(#{}),
     try
-        _ = fin_events:handle(json:decode(Payload)),
+        #{<<"id">> := Id} = Event = json:decode(Payload),
+        ok = logger:set_process_metadata(
+            #{request_id => maps:get(<<"correlationId">>, Event, Id)}),
+        Outcome = fin_events:handle(Event),
+        ok = fin_metrics:count(<<"mfw_financial_events_consumed_total">>),
+        ?LOG_INFO(#{event => event_consumed, event_id => Id, outcome => Outcome}),
         ack
     catch
         throw:unavailable ->
@@ -84,6 +90,7 @@ consume(Payload, Attempts) ->
             timer:sleep(100),
             consume(Payload, Attempts - 1);
         Class:Reason ->
+            ok = fin_metrics:count(<<"mfw_financial_events_dead_lettered_total">>),
             ?LOG_ERROR(#{event => event_dead_lettered, class => Class, reason => Reason}),
             reject
     end.

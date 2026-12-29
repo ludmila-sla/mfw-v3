@@ -1,6 +1,6 @@
 -module(mfw_uploads).
 
--export([start/4, claim/3]).
+-export([start/4, claim/3, forget_user/1, purge/0]).
 
 -define(COLLECTION, <<"uploads">>).
 -define(MAX_BYTES, 5242880).
@@ -43,6 +43,17 @@ claim(UserId, Kind, Id) ->
         undefined -> refuse(<<"Envio não encontrado ou expirado"/utf8>>);
         Upload -> store(Kind, Upload)
     end.
+
+-spec forget_user(binary()) -> ok.
+forget_user(UserId) ->
+    Pending = mfw_db:find(?COLLECTION, #{<<"owner">> => UserId}, #{}),
+    lists:foreach(fun(#{<<"_id">> := Id}) -> ok = remove(Id) end, Pending).
+
+-spec purge() -> ok.
+purge() ->
+    Before = erlang:system_time(second) - ?VALID_SECONDS,
+    Expired = mfw_db:find(?COLLECTION, #{<<"createdAt">> => #{<<"$lte">> => Before}}, #{limit => 500}),
+    mfw_jobs:each(fun(#{<<"_id">> := Id}) -> ok = remove(Id) end, Expired).
 
 store(Kind, #{<<"_id">> := Id, <<"contentType">> := ContentType, <<"size">> := Size}) ->
     case mfw_s3:get(staging(Id)) of

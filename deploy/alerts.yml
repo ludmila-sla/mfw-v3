@@ -1,0 +1,33 @@
+groups:
+  - name: mfw
+    rules:
+      - alert: ServicoFora
+        expr: up{job=~"core|financial"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations: {summary: "{{ $labels.job }} não responde"}
+      - alert: DependenciaFora
+        expr: mfw_dependency_up == 0 or mfw_financial_dependency_up == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations: {summary: "Dependência {{ $labels.name }} indisponível"}
+      - alert: EventoNaDlq
+        expr: mfw_queue_messages{queue=~".+\\.dlq"} > 0 or mfw_financial_queue_messages{queue=~".+\\.dlq"} > 0
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "Eventos parados em {{ $labels.queue }}"}
+      - alert: FilaAcumulada
+        expr: mfw_queue_messages{queue!~".+\\.dlq"} > 1000 or mfw_financial_queue_messages{queue!~".+\\.dlq"} > 1000
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "Fila {{ $labels.queue }} acumulando"}
+      - alert: OutboxParado
+        expr: mfw_outbox_pending > 500 or mfw_financial_outbox_pending > 500
+        for: 10m
+        labels: {severity: warning}
+        annotations: {summary: "Outbox sem publicar"}
+      - alert: ErrosHttp
+        expr: rate(mfw_http_requests_total{class="5xx"}[5m]) / ignoring(class) sum without (class) (rate(mfw_http_requests_total[5m])) > 0.05
+        for: 5m
+        labels: {severity: warning}
+        annotations: {summary: "Mais de 5% das respostas do Core com erro"}

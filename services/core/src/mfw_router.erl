@@ -5,7 +5,8 @@
 -spec dispatch() -> cowboy_router:dispatch_rules().
 dispatch() ->
     Compiled = [{Path, mfw_handler, {Module, Methods}} || {Path, Module, Methods} <- routes()],
-    cowboy_router:compile([{'_', Compiled ++ [{'_', mfw_handler, not_found}]}]).
+    Extra = [{"/metrics", mfw_metrics, metrics}, {'_', mfw_handler, not_found}],
+    cowboy_router:compile([{'_', Compiled ++ Extra}]).
 
 -define(STAFF, {role, [<<"moderator">>, <<"admin">>]}).
 -define(ADMIN, {role, [<<"admin">>]}).
@@ -17,6 +18,11 @@ routes() ->
         {"/v1/auth/google", mfw_account_handler, #{<<"POST">> => {login, public}}},
         {"/v1/auth/session", mfw_account_handler, #{<<"DELETE">> => {logout, session}}},
         {"/v1/me", mfw_account_handler, #{<<"GET">> => {me, session}}},
+        {"/v1/me/export", mfw_privacy_handler, #{<<"GET">> => {export, session}}},
+        {"/v1/me/deletion", mfw_privacy_handler, #{
+            <<"POST">> => {request_deletion, session},
+            <<"DELETE">> => {cancel_deletion, session}
+        }},
         {"/v1/me/adult-content", mfw_account_handler, #{<<"PUT">> => {adult_content, active}}},
         {"/v1/me/phone", mfw_account_handler, #{<<"POST">> => {phone, session}}},
         {"/v1/me/phone/verify", mfw_account_handler, #{<<"POST">> => {verify, session}}},
@@ -50,6 +56,12 @@ routes() ->
             #{<<"POST">> => {start_reading, active}}},
         {"/v1/me/reading/heartbeats", mfw_reading_handler,
             #{<<"POST">> => {heartbeat, active}}},
+        {"/v1/me/offline/devices", mfw_offline_handler, #{<<"GET">> => {devices, active}}},
+        {"/v1/me/offline/devices/:device", mfw_offline_handler, #{
+            <<"PUT">> => {authorize, active},
+            <<"DELETE">> => {remove, active}
+        }},
+        {"/v1/me/offline/sync", mfw_offline_handler, #{<<"POST">> => {sync, active}}},
         {"/v1/me/progress", mfw_library_handler,
             #{<<"GET">> => {progress_list, active}}},
         {"/v1/me/progress/:slug", mfw_library_handler, #{

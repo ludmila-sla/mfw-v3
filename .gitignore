@@ -19,6 +19,7 @@ docs/
 # Dependências, build e segredos
 node_modules/
 .next/
+.expo/
 _build/
 dist/
 coverage/
@@ -29,3 +30,5 @@ playwright-report/
 .env.*
 !.env.example
 *.tsbuildinfo
+deploy/*.env
+deploy/backups/

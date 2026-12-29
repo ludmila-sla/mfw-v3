@@ -21,6 +21,7 @@ authorize(Access, Request) ->
         {ok, Token, UserId} ->
             case mfw_users:get(UserId) of
                 undefined -> {error, unauthenticated};
+                #{<<"status">> := <<"deleted">>} -> {error, unauthenticated};
                 User -> check(Access, #{token => Token, user => User})
             end;
         error ->

@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dados financeiros do próprio titular */
+        get: operations["exportFinancialData"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/earnings": {
         parameters: {
             query?: never;
@@ -178,6 +195,44 @@ export interface components {
             status: "requested" | "paid" | "failed";
             createdAt: number;
         };
+        Export: {
+            subscriptions: {
+                id: string;
+                createdAt: number;
+                canceledAt: number | null;
+            }[];
+            payments: {
+                id: string;
+                subscriptionId: string;
+                amountCents: number | null;
+                paidAt: number | null;
+                periodEnd: number | null;
+                refundedAt: number | null;
+            }[];
+            earnings: components["schemas"]["Earnings"];
+            ledger: {
+                kind: string;
+                /** @enum {string} */
+                balance: "available" | "pending";
+                amountCents: number;
+                createdAt: number;
+            }[];
+            withdrawals: {
+                id: string;
+                amountCents: number;
+                /** @description Completa: é dado do próprio titular */
+                pixKey: string;
+                /** @enum {string} */
+                status: "requested" | "paid" | "failed";
+                createdAt: number;
+            }[];
+            readingTime: {
+                bookId: string;
+                chapterId: string;
+                milliseconds: number;
+                occurredAt: number;
+            }[];
+        };
         Period: {
             month: string;
             adRevenueCents: number;
@@ -205,6 +260,28 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    exportFinancialData: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Todos os registros do titular, sem limite de itens */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Export"];
+                };
+            };
+            503: components["responses"]["Error"];
+            "4XX": components["responses"]["Error"];
+        };
+    };
     getEarnings: {
         parameters: {
             query?: never;

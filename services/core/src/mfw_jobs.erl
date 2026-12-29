@@ -4,7 +4,7 @@
 
 -include_lib("kernel/include/logger.hrl").
 
--export([start_link/1, run/0]).
+-export([start_link/1, run/0, each/2]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -spec start_link(pos_integer()) -> gen_server:start_ret().
@@ -15,9 +15,21 @@ start_link(Interval) ->
 run() ->
     lists:foreach(fun run_job/1, jobs()).
 
+-spec each(fun((Item) -> term()), [Item]) -> ok.
+each(Fun, Items) ->
+    lists:foreach(fun(Item) ->
+        try
+            Fun(Item)
+        catch
+            Class:Reason ->
+                ?LOG_ERROR(#{event => job_item_failed, class => Class, reason => Reason})
+        end
+    end, Items).
+
 jobs() ->
-    [{purge_books, fun mfw_lifecycle:purge/0}, {purge_outbox, fun mfw_outbox:purge/0},
-        {purge_evidence, fun mfw_cases:purge/0}, {purge_bans, fun mfw_bans:purge/0}].
+    [{purge_accounts, fun mfw_privacy:purge/0}, {purge_books, fun mfw_lifecycle:purge/0}, {purge_outbox, fun mfw_outbox:purge/0},
+        {purge_evidence, fun mfw_cases:purge/0}, {purge_bans, fun mfw_bans:purge/0},
+        {purge_uploads, fun mfw_uploads:purge/0}].
 
 run_job({Name, Job}) ->
     try

@@ -43,3 +43,26 @@ export async function saveAdultContent(form: FormData): Promise<void> {
   await (await core()).PUT("/me/adult-content", { body: { enabled: form.has("enabled") } });
   revalidatePath("/conta");
 }
+
+export async function requestDeletion(_state: FormState, form: FormData): Promise<FormState> {
+  if (!form.has("confirm")) return { message: "Marque a confirmação para excluir a conta." };
+  try {
+    const { error } = await (await core()).POST("/me/deletion");
+    if (error) return failure(error);
+  } catch {
+    return OFFLINE;
+  }
+  revalidatePath("/conta");
+  return {};
+}
+
+export async function cancelDeletion(): Promise<FormState> {
+  try {
+    const { error } = await (await core()).DELETE("/me/deletion");
+    if (error) return failure(error, "Não foi possível cancelar: o prazo já terminou.");
+  } catch {
+    return OFFLINE;
+  }
+  revalidatePath("/conta");
+  return {};
+}

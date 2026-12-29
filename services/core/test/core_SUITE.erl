@@ -10,7 +10,7 @@
 -export([all/0, init_per_suite/1, end_per_suite/1, init_per_testcase/2, end_per_testcase/2]).
 -export([handle/3, log/2]).
 -export([
-    health_ok/1,
+    health_ok/1, production_rejects_local_defaults/1, presign_accepts_endpoint_without_port/1,
     health_mongo_down/1,
     health_redis_down/1,
     health_mongo_stalled/1,
@@ -35,6 +35,8 @@
 all() ->
     [
         health_ok,
+        production_rejects_local_defaults,
+        presign_accepts_endpoint_without_port,
         financial_queue_declared_with_core,
         health_mongo_down,
         health_redis_down,
@@ -82,6 +84,20 @@ end_per_testcase(_Case, Config) ->
     ok = tcp_proxy:stop(?config(mongo, Config)),
     ok = tcp_proxy:stop(?config(redis, Config)).
 
+presign_accepts_endpoint_without_port(_Config) ->
+    Previous = persistent_term:get(mfw_config, undefined),
+    Base = mfw_config:load(),
+    ok = persistent_term:put(mfw_config, Base#{s3_public_endpoint := <<"https://media.example.test">>}),
+    try
+        <<"https://media.example.test/mfw/a.png?", Query/binary>> = mfw_s3:view_url(<<"a.png">>),
+        {_, _} = binary:match(Query, <<"X-Amz-Signature=">>)
+    after
+        case Previous of
+            undefined -> persistent_term:erase(mfw_config);
+            _ -> persistent_term:put(mfw_config, Previous)
+        end
+    end.
+
 financial_queue_declared_with_core(_Config) ->
     #{exchange := _, financial := Queue} = mfw_broker:names(<<"mfw_test_core">>),
     {ok, Connection} = amqp_connection:start(#amqp_params_network{port = 5673}),
@@ -94,6 +110,15 @@ financial_queue_declared_with_core(_Config) ->
         end
     end),
     ok = amqp_connection:close(Connection).
+
+production_rejects_local_defaults(_Config) ->
+    true = os:putenv("MFW_ENV", "production"),
+    ?assertError({invalid_config, _}, mfw_config:load()),
+    true = os:unsetenv("MFW_ENV"),
+    Saved = persistent_term:get(mfw_config),
+    ok = persistent_term:put(mfw_config, Saved#{fake_sms := false}),
+    ?assertEqual(unavailable, mfw_sms:send(<<"+5511999999999">>, <<"000000">>)),
+    ok = persistent_term:put(mfw_config, Saved).
 
 health_ok(_Config) ->
     {200, Headers, Body} = request(get, "/v1/health", []),

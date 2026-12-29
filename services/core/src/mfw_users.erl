@@ -1,6 +1,6 @@
 -module(mfw_users).
 
--export([find_or_create/2, get/1, by_username/1, by_ids/1, set_phone/2, activate/2, set/2, unset/2]).
+-export([find_or_create/2, registered/1, get/1, by_username/1, by_ids/1, set_phone/2, activate/2, set/2, unset/2]).
 
 -define(COLLECTION, <<"users">>).
 
@@ -16,6 +16,10 @@ find_or_create(Sub, Email) ->
     {ok, User} = mfw_db:modify(?COLLECTION, #{<<"googleSub">> => Sub},
         #{<<"$setOnInsert">> => OnInsert}, true),
     User.
+
+-spec registered(binary()) -> boolean().
+registered(Sub) ->
+    mfw_db:count(?COLLECTION, #{<<"googleSub">> => Sub}) > 0.
 
 -spec get(binary()) -> map() | undefined.
 get(Id) ->

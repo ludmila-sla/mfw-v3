@@ -13,7 +13,12 @@ account(_) ->
 
 core(Authorization) ->
     #{core_url := Url} = persistent_term:get(fin_config),
-    Request = {Url ++ "/me", [{"authorization", binary_to_list(Authorization)}]},
+    Trace =
+        case logger:get_process_metadata() of
+            #{request_id := Id} -> [{"x-request-id", binary_to_list(Id)}];
+            _ -> []
+        end,
+    Request = {Url ++ "/me", [{"authorization", binary_to_list(Authorization)} | Trace]},
     case httpc:request(get, Request, [{timeout, ?TIMEOUT_MS}, {autoredirect, false}],
             [{body_format, binary}]) of
         {ok, {{_, 200, _}, _, Body}} -> {ok, json:decode(Body)};

@@ -1,6 +1,6 @@
 -module(mfw_comments).
 
--export([page/4, create/4, delete/2, like/2, unlike/2, forget/1, forget_chapter/1, moderate/1]).
+-export([page/4, create/4, delete/2, like/2, unlike/2, forget/1, forget_chapter/1, moderate/1, forget_user/1]).
 
 -define(COLLECTION, <<"comments">>).
 -define(LIKES, <<"commentLikes">>).
@@ -92,6 +92,20 @@ unlike(#{user := #{<<"_id">> := UserId}}, Id) ->
             ok
     end.
 
+-spec forget_user(binary()) -> ok.
+forget_user(UserId) ->
+    ok = liked(UserId),
+    case mfw_db:find(?COLLECTION, #{<<"userId">> => UserId},
+            #{projection => #{<<"_id">> => 1}, limit => 500}) of
+        [] ->
+            ok;
+        Docs ->
+            Ids = [Id || #{<<"_id">> := Id} <- Docs],
+            ok = remove(#{<<"$or">> => [#{<<"_id">> => #{<<"$in">> => Ids}},
+                #{<<"parentId">> => #{<<"$in">> => Ids}}]}),
+            forget_user(UserId)
+    end.
+
 -spec moderate(binary()) -> ok.
 moderate(Id) ->
     remove(#{<<"$or">> => [#{<<"_id">> => Id}, #{<<"parentId">> => Id}]}).
@@ -113,6 +127,16 @@ remove(Filter) ->
             _ = mfw_db:delete(?LIKES, #{<<"commentId">> => #{<<"$in">> => Ids}}),
             _ = mfw_db:delete(?COLLECTION, #{<<"_id">> => #{<<"$in">> => Ids}}),
             remove(Filter)
+    end.
+
+liked(UserId) ->
+    case mfw_db:take(?LIKES, #{<<"userId">> => UserId}) of
+        #{<<"commentId">> := Id} ->
+            _ = mfw_db:update(?COLLECTION, #{<<"_id">> => Id},
+                #{<<"$inc">> => #{<<"likes">> => -1}}),
+            liked(UserId);
+        undefined ->
+            ok
     end.
 
 stored(Id) ->

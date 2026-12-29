@@ -1,0 +1,16 @@
+FROM erlang:29 AS build
+ARG SERVICE
+WORKDIR /src
+COPY services/${SERVICE}/rebar.config services/${SERVICE}/rebar.lock ./
+RUN rebar3 get-deps
+COPY services/${SERVICE}/ ./
+RUN rebar3 compile && find _build/default/lib -xtype l -delete && mkdir /out && cp -rL _build/default/lib /out/lib
+
+FROM erlang:29-slim
+ARG APP
+ENV APP=${APP} LANG=C.UTF-8
+RUN useradd --system --no-create-home mfw
+WORKDIR /app
+COPY --from=build /out/lib ./lib
+USER mfw
+CMD ["sh", "-c", "exec erl -noshell -noinput -pa lib/*/ebin -eval \"{ok, _} = application:ensure_all_started($APP, permanent).\""]

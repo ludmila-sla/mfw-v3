@@ -14,6 +14,7 @@
     | no_content
     | {error, mfw_error:code()}
     | {error, mfw_error:code(), cowboy:http_status()}
+    | {denied, binary()}
     | {invalid, #{atom() | binary() => binary()}}.
 
 -callback handle(Action :: atom(), cowboy_req:req(), mfw_auth:session()) -> result().
@@ -34,12 +35,15 @@ init(Request0, Route) ->
         Body,
         Request1
     ),
+    Elapsed = erlang:monotonic_time(microsecond) - Started,
+    ok = mfw_metrics:count(<<"mfw_http_requests_total{class=\"", (integer_to_binary(Status div 100))/binary, "xx\"}">>),
+    ok = mfw_metrics:count(<<"mfw_http_request_microseconds_total">>, Elapsed),
     ?LOG_INFO(#{
         event => request,
         method => Method,
         path => cowboy_req:path(Request),
         status => Status,
-        duration_us => erlang:monotonic_time(microsecond) - Started
+        duration_us => Elapsed
     }),
     {ok, Request, Route}.
 
@@ -98,6 +102,9 @@ render(no_content, _RequestId) ->
 render({invalid, Fields}, RequestId) ->
     {Status, Body} = mfw_error:response(validation_failed, RequestId),
     {Status, Body#{fields => Fields}};
+render({denied, Message}, RequestId) ->
+    {Status, Body} = mfw_error:response(forbidden, RequestId),
+    {Status, Body#{message => Message}};
 render({error, Code}, RequestId) ->
     mfw_error:response(Code, RequestId);
 render({error, Code, Status}, RequestId) ->

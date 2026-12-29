@@ -85,7 +85,10 @@ publish(Channel, #{exchange := Exchange}, #{<<"_id">> := Id, <<"type">> := Type}
     ok = amqp_channel:call(Channel,
         #'basic.publish'{exchange = Exchange, routing_key = Type}, Message),
     true = amqp_channel:wait_for_confirms(Channel, ?CONFIRM_SECONDS),
-    ok = mfw_outbox:sent(Id).
+    ok = mfw_outbox:sent(Id),
+    ok = mfw_metrics:count(<<"mfw_events_published_total">>),
+    ?LOG_INFO(#{event => event_published, type => Type, event_id => Id,
+        request_id => maps:get(<<"correlationId">>, Event)}).
 
 schedule(Interval) ->
     _ = erlang:send_after(Interval, self(), relay),

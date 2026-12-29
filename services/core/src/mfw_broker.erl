@@ -82,6 +82,8 @@ declare_financial(Channel, #{exchange := Exchange, financial := Queue, financial
             arguments = [{<<"x-dead-letter-exchange">>, longstr, Dead}]}),
     #'queue.bind_ok'{} = amqp_channel:call(Channel,
         #'queue.bind'{queue = Queue, exchange = Exchange, routing_key = <<"reading.*">>}),
+    #'queue.bind_ok'{} = amqp_channel:call(Channel,
+        #'queue.bind'{queue = Queue, exchange = Exchange, routing_key = <<"account.*">>}),
     ok.
 
 -spec remove(pid(), names()) -> ok.

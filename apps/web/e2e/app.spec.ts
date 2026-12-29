@@ -364,3 +364,48 @@ test("fornecedor de anúncios fora do ar não impede a leitura", async ({ page }
   await expect(page).toHaveURL(/\/ler\/a-torre-sem-sinos\/2$/);
   expect(errors).toEqual([]);
 });
+
+test("conta baixa os dados, pede a exclusão e cancela", async ({ page, context }, info) => {
+  await context.addCookies([{ name: "mfw_session", value: `leaving-${info.project.name}-${info.retry}`, url: "http://127.0.0.1:3100" }]);
+  await page.goto("/conta");
+  const download = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Baixar meus dados" }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("mfw-meus-dados.json");
+  const chunks: Buffer[] = [];
+  for await (const chunk of await file.createReadStream()) chunks.push(chunk as Buffer);
+  const data = JSON.parse(Buffer.concat(chunks).toString());
+  expect(data.account.email).toBe("ana@example.com");
+  expect(data.financial.withdrawals).toEqual([]);
+  await page.getByLabel("Quero excluir minha conta").check();
+  await page.getByRole("button", { name: "Excluir conta" }).click();
+  await expect(page.getByText("Sua conta será excluída em 28/01/2027.")).toBeVisible();
+  await page.getByRole("button", { name: "Cancelar exclusão" }).click();
+  await expect(page.getByRole("button", { name: "Excluir conta" })).toBeVisible();
+});
+
+test("conta avisa quando o cancelamento da exclusão falha", async ({ page, context }, info) => {
+  await context.addCookies([{ name: "mfw_session", value: `leaving-late-${info.project.name}-${info.retry}`, url: "http://127.0.0.1:3100" }]);
+  await page.goto("/conta");
+  await page.getByRole("button", { name: "Cancelar exclusão" }).click();
+  await expect(page.getByText("Não foi possível cancelar: o prazo já terminou.")).toBeVisible();
+});
+
+test("exportação sem o Financial não entrega arquivo parcial", async ({ context }, info) => {
+  await context.addCookies([{ name: "mfw_session", value: `leaving-late-export-${info.project.name}-${info.retry}`, url: "http://127.0.0.1:3100" }]);
+  const response = await context.request.get("/conta/dados");
+  expect(response.status()).toBe(503);
+  expect(response.headers()["content-disposition"]).toBeUndefined();
+});
+
+test("exportação recusada pelo Core não consulta o Financial", async ({ context }, info) => {
+  const token = `limited-export-${info.project.name}-${info.retry}`;
+  await context.addCookies([{ name: "mfw_session", value: token, url: "http://127.0.0.1:3100" }]);
+  expect((await context.request.get("/conta/dados")).status()).toBe(429);
+  expect(await (await context.request.get(`http://127.0.0.1:3101/v1/test/exported/${token}`, { headers: { authorization: `Bearer ${token}` } })).json()).toEqual({ asked: false });
+});
+
+test("termos informam o endereço de recurso configurado em execução", async ({ page }) => {
+  await page.goto("/termos");
+  await expect(page.getByRole("link", { name: "recurso@example.com" })).toHaveAttribute("href", "mailto:recurso@example.com");
+});

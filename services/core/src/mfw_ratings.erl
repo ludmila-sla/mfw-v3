@@ -1,6 +1,6 @@
 -module(mfw_ratings).
 
--export([get/2, set/3, remove/2, forget/1]).
+-export([get/2, set/3, remove/2, forget/1, forget_user/1]).
 
 -define(COLLECTION, <<"ratings">>).
 
@@ -36,6 +36,16 @@ remove(#{user := #{<<"_id">> := UserId}} = Session, Slug) ->
 forget(BookId) ->
     _ = mfw_db:delete(?COLLECTION, #{<<"bookId">> => BookId}),
     ok.
+
+-spec forget_user(binary()) -> ok.
+forget_user(UserId) ->
+    case mfw_db:take(?COLLECTION, #{<<"userId">> => UserId}) of
+        #{<<"stars">> := Old, <<"bookId">> := BookId} ->
+            ok = total(BookId, -Old, -1),
+            forget_user(UserId);
+        undefined ->
+            ok
+    end.
 
 total(BookId, Sum, Count) ->
     _ = mfw_db:update(<<"books">>, #{<<"_id">> => BookId},

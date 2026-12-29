@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { saveAdultContent } from "@/app/(site)/conta/actions";
 import { unblock } from "@/app/(site)/perfil/actions";
 import { Avatar } from "@/components/Avatar";
+import { DeletionForm } from "@/components/DeletionForm";
 import { AvatarForm, ProfileForm } from "@/components/ProfileForms";
 import { core, currentAccount } from "@/lib/session";
 import { blockedAccounts } from "@/lib/social";
@@ -54,6 +55,9 @@ export default async function EditProfilePage() {
       ) : (
         <p className="muted">Nenhuma conta bloqueada.</p>
       )}
+      <h2>Seus dados</h2>
+      <a className="link" href="/conta/dados">Baixar meus dados</a>
+      <DeletionForm deleteAt={account.deleteAt} />
     </section>
   );
 }

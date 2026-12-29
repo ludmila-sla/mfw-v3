@@ -7,7 +7,10 @@
 -define(MAX_BODY, 16384).
 
 -spec init(cowboy_req:req(), atom()) -> {ok, cowboy_req:req(), atom()}.
-init(Request, Route) ->
+init(Request0, Route) ->
+    RequestId = request_id(cowboy_req:header(<<"x-request-id">>, Request0, <<>>)),
+    ok = logger:update_process_metadata(#{request_id => RequestId}),
+    Request = cowboy_req:set_resp_header(<<"x-request-id">>, RequestId, Request0),
     Result =
         try
             route(Route, cowboy_req:method(Request), Request)
@@ -18,7 +21,21 @@ init(Request, Route) ->
                     stack => [{M, F} || {M, F, _, _} <- Stack]}),
                 {error, internal}
         end,
-    {ok, reply(Result, Request), Route}.
+    Replied = reply(Result, Request),
+    ok = fin_metrics:count(<<"mfw_financial_http_requests_total">>),
+    ?LOG_INFO(#{event => request, method => cowboy_req:method(Request),
+        path => cowboy_req:path(Request), outcome => outcome(Result)}),
+    {ok, Replied, Route}.
+
+outcome({ok, Status, _}) -> Status;
+outcome({error, Code}) -> Code;
+outcome(no_content) -> 204.
+
+request_id(Received) ->
+    case re:run(Received, <<"\\A[A-Za-z0-9_-]{8,64}\\z">>, [{capture, none}]) of
+        match -> Received;
+        nomatch -> binary:encode_hex(crypto:strong_rand_bytes(16), lowercase)
+    end.
 
 route(webhook, <<"POST">>, Request) ->
     case cowboy_req:read_body(Request, #{length => ?MAX_BODY}) of
@@ -36,6 +53,10 @@ route(Route, Method, Request) ->
         Refused -> Refused
     end.
 
+account(data_export, <<"GET">>, #{<<"id">> := UserId}, _) ->
+    {ok, 200, fin_export:of_user(UserId)};
+account(data_export, _, _, _) ->
+    {error, not_found};
 account(earnings, <<"GET">>, #{<<"id">> := UserId}, _) ->
     {ok, 200, fin_fund:earnings(UserId)};
 account(withdrawals, <<"GET">>, #{<<"id">> := UserId}, _) ->
@@ -87,6 +108,8 @@ body(Request) ->
 
 subscription(<<"GET">>, UserId, _) ->
     {ok, 200, fin_subscriptions:status(UserId)};
+subscription(<<"POST">>, _, #{<<"deleteAt">> := DeleteAt}) when DeleteAt =/= null ->
+    {error, conflict};
 subscription(<<"POST">>, UserId, #{<<"status">> := <<"active">>}) ->
     case fin_subscriptions:start(UserId) of
         {ok, Checkout} -> {ok, 201, Checkout};
@@ -111,6 +134,7 @@ webhook(Body, Signature) ->
                     case fin_subscriptions:apply_event(Event) of
                         {error, invalid} -> {error, validation_failed};
                         {error, not_found} -> {error, not_found};
+                        {error, unavailable} -> {error, unavailable};
                         _ -> no_content
                     end;
                 error ->
@@ -132,7 +156,7 @@ reply(no_content, Request) ->
 reply({ok, Status, Body}, Request) ->
     send(Status, Body, Request);
 reply({error, Code}, Request) ->
-    Id = binary:encode_hex(crypto:strong_rand_bytes(8), lowercase),
+    #{request_id := Id} = logger:get_process_metadata(),
     {Status, Message} = error_info(Code),
     send(Status, #{code => Code, message => Message, requestId => Id}, Request).
 

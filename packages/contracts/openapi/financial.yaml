@@ -18,6 +18,19 @@ tags:
   - name: admin
     description: Fechamento mensal
 paths:
+  /export:
+    get:
+      operationId: exportFinancialData
+      summary: Dados financeiros do próprio titular
+      tags: [earnings]
+      responses:
+        "200":
+          description: Todos os registros do titular, sem limite de itens
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Export" }
+        4XX: { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /earnings:
     get:
       operationId: getEarnings
@@ -243,6 +256,63 @@ components:
         pixKey: { type: string, description: Mascarada }
         status: { type: string, enum: [requested, paid, failed] }
         createdAt: { type: integer }
+    Export:
+      type: object
+      required: [subscriptions, payments, earnings, ledger, withdrawals, readingTime]
+      properties:
+        subscriptions:
+          type: array
+          items:
+            type: object
+            required: [id, createdAt, canceledAt]
+            properties:
+              id: { type: string }
+              createdAt: { type: integer }
+              canceledAt: { type: [integer, "null"] }
+        payments:
+          type: array
+          items:
+            type: object
+            required: [id, subscriptionId, amountCents, paidAt, periodEnd, refundedAt]
+            properties:
+              id: { type: string }
+              subscriptionId: { type: string }
+              amountCents: { type: [integer, "null"] }
+              paidAt: { type: [integer, "null"] }
+              periodEnd: { type: [integer, "null"] }
+              refundedAt: { type: [integer, "null"] }
+        earnings: { $ref: "#/components/schemas/Earnings" }
+        ledger:
+          type: array
+          items:
+            type: object
+            required: [kind, balance, amountCents, createdAt]
+            properties:
+              kind: { type: string }
+              balance: { type: string, enum: [available, pending] }
+              amountCents: { type: integer }
+              createdAt: { type: integer }
+        withdrawals:
+          type: array
+          items:
+            type: object
+            required: [id, amountCents, pixKey, status, createdAt]
+            properties:
+              id: { type: string }
+              amountCents: { type: integer }
+              pixKey: { type: string, description: "Completa: é dado do próprio titular" }
+              status: { type: string, enum: [requested, paid, failed] }
+              createdAt: { type: integer }
+        readingTime:
+          type: array
+          items:
+            type: object
+            required: [bookId, chapterId, milliseconds, occurredAt]
+            properties:
+              bookId: { type: string }
+              chapterId: { type: string }
+              milliseconds: { type: integer }
+              occurredAt: { type: integer }
     Period:
       type: object
       required: [month, adRevenueCents, subscriptionRevenueCents, fundCents, milliseconds, released]

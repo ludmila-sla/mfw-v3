@@ -62,9 +62,15 @@ subscribe(#{queue := Queue} = Names) ->
     Channel.
 
 consume(Payload, Attempts) ->
+    ok = logger:set_process_metadata(#{}),
     try
         #{<<"id">> := Id, <<"type">> := _, <<"data">> := _} = Event = json:decode(Payload),
-        handle(Id, Event)
+        ok = logger:set_process_metadata(
+            #{request_id => maps:get(<<"correlationId">>, Event, Id)}),
+        Settled = handle(Id, Event),
+        ok = mfw_metrics:count(<<"mfw_events_consumed_total">>),
+        ?LOG_INFO(#{event => event_consumed, event_id => Id}),
+        Settled
     catch
         throw:unavailable ->
             requeue;
@@ -73,6 +79,7 @@ consume(Payload, Attempts) ->
             timer:sleep(100),
             consume(Payload, Attempts - 1);
         Class:Reason ->
+            ok = mfw_metrics:count(<<"mfw_events_dead_lettered_total">>),
             ?LOG_ERROR(#{event => event_dead_lettered, class => Class, reason => Reason}),
             reject
     end.

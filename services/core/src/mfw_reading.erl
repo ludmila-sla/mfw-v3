@@ -1,6 +1,6 @@
 -module(mfw_reading).
 
--export([start/3, beat/2, stats/2]).
+-export([start/3, beat/2, stats/2, offline/6]).
 
 -define(SESSIONS, <<"reading_sessions">>).
 -define(TIME, <<"reading_time">>).
@@ -30,6 +30,23 @@ beat(#{user := #{<<"_id">> := UserId}} = Session, #{<<"sessionId">> := Id, <<"se
         _ ->
             mfw_reply:stop(conflict)
     end.
+
+-spec offline(mfw_auth:session(), binary(), binary(), integer(), non_neg_integer(),
+    fun((mfw_outbox:run()) -> ok)) -> non_neg_integer().
+offline(#{user := #{<<"_id">> := UserId}} = Session, Slug, ChapterId, EndedAt, Active, Claim) ->
+    #{<<"_id">> := BookId, <<"authorId">> := AuthorId} = readable(Session, Slug, ChapterId),
+    Day = day(EndedAt),
+    Left = setting(reading_daily_limit_seconds) * 1000 - spent(<<UserId/binary, ":", Day/binary>>),
+    Credit = case AuthorId =/= UserId of
+        true -> max(0, min(Active, Left));
+        false -> 0
+    end,
+    mfw_outbox:transaction(fun(Run) ->
+        ok = Claim(Run),
+        Credit > 0 andalso
+            (ok = credited(Run, UserId, BookId, AuthorId, ChapterId, Day, Credit)),
+        Credit
+    end).
 
 -spec stats(mfw_auth:session(), binary()) -> map().
 stats(Session, Slug) ->
@@ -79,19 +96,22 @@ record(Session, #{<<"_id">> := UserId, <<"sessionId">> := Id, <<"slug">> := Slug
     mfw_outbox:transaction(fun(Run) ->
         case Run({<<"update">>, ?SESSIONS, <<"updates">>, [Claim]}) of
             #{<<"n">> := 1} when Credit > 0 ->
-                add(Run, ?DAYS, DayId, #{<<"userId">> => UserId, <<"day">> => Day}, Credit),
-                add(Run, ?TIME, <<UserId/binary, ":", ChapterId/binary, ":", Day/binary>>,
-                    #{<<"userId">> => UserId, <<"bookId">> => BookId,
-                        <<"chapterId">> => ChapterId, <<"authorId">> => AuthorId,
-                        <<"day">> => Day}, Credit),
-                ok = mfw_outbox:event(Run, <<"reading.credited">>, #{<<"userId">> => UserId,
-                    <<"bookId">> => BookId, <<"chapterId">> => ChapterId,
-                    <<"authorId">> => AuthorId, <<"milliseconds">> => Credit}),
+                ok = credited(Run, UserId, BookId, AuthorId, ChapterId, Day, Credit),
                 Credit;
             _ ->
                 0
         end
     end).
+
+credited(Run, UserId, BookId, AuthorId, ChapterId, Day, Milliseconds) ->
+    add(Run, ?DAYS, <<UserId/binary, ":", Day/binary>>,
+        #{<<"userId">> => UserId, <<"day">> => Day}, Milliseconds),
+    add(Run, ?TIME, <<UserId/binary, ":", ChapterId/binary, ":", Day/binary>>,
+        #{<<"userId">> => UserId, <<"bookId">> => BookId, <<"chapterId">> => ChapterId,
+            <<"authorId">> => AuthorId, <<"day">> => Day}, Milliseconds),
+    mfw_outbox:event(Run, <<"reading.credited">>, #{<<"userId">> => UserId,
+        <<"bookId">> => BookId, <<"chapterId">> => ChapterId,
+        <<"authorId">> => AuthorId, <<"milliseconds">> => Milliseconds}).
 
 add(Run, Collection, Id, Fields, Milliseconds) ->
     Statement = #{<<"q">> => #{<<"_id">> => Id},

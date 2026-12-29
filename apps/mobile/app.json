@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "MFW",
+    "slug": "mfw",
+    "scheme": "mfw",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "android": { "package": "br.com.mfw.app" },
+    "ios": { "bundleIdentifier": "br.com.mfw.app" },
+    "plugins": ["expo-router", "expo-secure-store"]
+  }
+}
