@@ -23,6 +23,7 @@ jobs:
         with:
           otp-version: "29"
           rebar3-version: "3.28.1"
+      - run: docker compose -f infra/compose.yaml up -d --wait
       - run: make check
       - uses: actions/upload-artifact@v7
         if: failure()

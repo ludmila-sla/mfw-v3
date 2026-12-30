@@ -50,7 +50,7 @@ Web ──────────────► Financial (Erlang) ──► P
 | `services/core`, `services/financial` | Serviços Erlang/OTP |
 | `packages/contracts`, `packages/design-tokens` | Contratos OpenAPI e temas |
 | `infra/` | Dependências locais em Docker |
-| `deploy/` | Produção em uma VPS com Docker Compose |
+| `deploy/` | Produção em uma VPS com nginx e systemd |
 | `docs/` | Regras por área e [especificação do produto](docs/especificacao.md) |
 
 ## Como executar

@@ -1,0 +1,22 @@
+[Unit]
+Description=MFW Financial
+After=network-online.target postgresql.service rabbitmq-server.service
+Wants=network-online.target
+
+[Service]
+User=mfw
+Group=mfw
+WorkingDirectory=/opt/mfw/current/services/financial
+Environment=HOME=/tmp LANG=C.UTF-8
+EnvironmentFile=/etc/mfw/financial.env
+ExecStart=/bin/sh -c 'exec erl -noshell -noinput -pa _build/default/lib/*/ebin -eval "{ok, _} = application:ensure_all_started(mfw_financial, permanent)."'
+Restart=always
+RestartSec=5
+MemoryMax=384M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

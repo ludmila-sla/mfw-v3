@@ -1,7 +1,5 @@
 ROOT=$(cd "$(dirname "$0")" && pwd)
-ENV_FILE=${MFW_ENV_FILE:-$ROOT/production.env}
-[ -f "$ENV_FILE" ] || { echo "missing env file: $ENV_FILE" >&2; exit 1; }
-
-compose() {
-    docker compose --env-file "$ENV_FILE" -f "$ROOT/compose.yaml" "$@"
-}
+ENV_DIR=${MFW_ENV_DIR:-/etc/mfw}
+S3_DIR=${MFW_S3_DIR:-/var/lib/mfw/s3}
+[ -f "$ENV_DIR/financial.env" ] || { echo "missing env file: $ENV_DIR/financial.env" >&2; exit 1; }
+export PGPASSWORD="$(grep '^MFW_PG_PASSWORD=' "$ENV_DIR/financial.env" | cut -d= -f2-)"

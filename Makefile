@@ -1,4 +1,4 @@
-.PHONY: check deps web infra core financial sync remote
+.PHONY: check deps web core financial sync remote
 .NOTPARALLEL:
 
 REMOTE ?= lutharen-mfw
@@ -16,14 +16,11 @@ web:
 	pnpm test
 	pnpm --filter web e2e
 
-#infra:
-#	docker compose -f infra/compose.yaml up -d --wait
-
-core: infra
+core:
 	cd services/core && rebar3 ct
 	cd services/core && rebar3 dialyzer
 
-financial: infra
+financial:
 	cd services/financial && rebar3 ct
 	cd services/financial && rebar3 dialyzer
 
