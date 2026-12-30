@@ -8,6 +8,7 @@ export default function TabsLayout() {
       screenOptions={{
         headerStyle: { backgroundColor: theme.surface },
         headerTintColor: theme.text,
+        headerTitle: "my favorite wor(l)d",
         tabBarStyle: { backgroundColor: theme.surface, borderTopColor: theme.border },
         tabBarActiveTintColor: theme.primary,
         tabBarInactiveTintColor: theme.muted,
