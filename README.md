@@ -114,6 +114,7 @@ make check      # tudo, como no CI
 make web        # build, typecheck, testes e E2E do web
 make core       # Common Test e Dialyzer do Core
 make financial  # Common Test e Dialyzer do Financial
+make remote     # envia por rsync e roda o check em lutharen-mfw (ou ALVO=web)
 ```
 
 Os testes E2E usam um Core simulado. O GitHub Actions roda `make check` em pull requests e na `main`.
