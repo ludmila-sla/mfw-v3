@@ -50,7 +50,7 @@ export function Header() {
         <div className="container header-in">
           <Link href="/" className="brand">
             <img src="/brand/icon.png" alt="" width={40} height={40} />
-            MFW
+            my favorite wor(l)d
           </Link>
           <nav className="nav" aria-label="Principal"><NavLinks /></nav>
           <select className="theme" aria-label="Tema" value={theme} onChange={(e) => change(e.target.value as ThemeName)}>

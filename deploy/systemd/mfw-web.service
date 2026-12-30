@@ -1,0 +1,22 @@
+[Unit]
+Description=MFW web
+After=network-online.target mfw-core.service
+Wants=network-online.target
+
+[Service]
+User=mfw
+Group=mfw
+WorkingDirectory=/opt/mfw/current/apps/web
+EnvironmentFile=/etc/mfw/web.env
+ExecStart=/usr/bin/node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3000
+Restart=always
+RestartSec=5
+MemoryMax=512M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=-/opt/mfw/current/apps/web/.next
+
+[Install]
+WantedBy=multi-user.target

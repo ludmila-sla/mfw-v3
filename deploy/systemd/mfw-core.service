@@ -1,0 +1,22 @@
+[Unit]
+Description=MFW Core
+After=network-online.target mongod.service redis-server.service rabbitmq-server.service mfw-s3.service
+Wants=network-online.target
+
+[Service]
+User=mfw
+Group=mfw
+WorkingDirectory=/opt/mfw/current/services/core
+Environment=HOME=/tmp LANG=C.UTF-8
+EnvironmentFile=/etc/mfw/core.env
+ExecStart=/bin/sh -c 'exec erl -noshell -noinput -pa _build/default/lib/*/ebin -eval "{ok, _} = application:ensure_all_started(mfw_core, permanent)."'
+Restart=always
+RestartSec=5
+MemoryMax=768M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
